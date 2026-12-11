@@ -1,0 +1,17 @@
+CS(=O)(=NC)c1ccccc1
+CS(=O)(=N)c1ccccc1
+CCS(=O)(=NC(=O)C)C
+CS(=O)(=NC=C)CC
+CS(=O)(=NC#N)c1ccccc1
+CS(=O)(=NCC)CC
+CS(=O)(=NC)C
+CS(=O)(=NC(C)N)C(F)Cl
+CS(=O)(=NS(=O)(=O)C)c1ccccc1
+C1CCS(=O)(=NC)C1
+CS(=O)(=NC)C1CC1
+CC(N)S(=O)(=NC)c1ccccc1
+CS(=O)(=NC1=CC=CC=C1)C(C)C
+CS(=O)(=Nc1ccccc1)c1ccccc1
+CS(=O)(=NC(C)=O)c1ccccc1
+CS(=O)(=NC(=O)N)c1ccccc1
+[Se](=O)(=NC)(C)CC

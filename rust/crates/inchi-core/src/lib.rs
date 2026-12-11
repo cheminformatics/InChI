@@ -1080,7 +1080,14 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                     && (0..v).filter(|&k| a.bond_type[k] == 1).count() == 3
                     && (0..v).all(|k| a.bond_stereo[k] >= 0 && keep[a.neighbor[k] as usize])
                     && !tgroups.iter().any(|t| t.endpoints.contains(&li) || (0..v).any(|k| t.endpoints.contains(&local[&newidx[a.neighbor[k] as usize]])));
-                let ok = ok || ok_p;
+                // sulfoximine S(=O)(=N)(C)(C)
+                let ok_s6 = a.el_number == 16 && a.charge == 0 && a.radical == 0 && st_symm.len() == m && v == 4 && num_h[idx[g]] == 0
+                    && (0..v).filter(|&k| a.bond_type[k] == 2 && atoms_in[a.neighbor[k] as usize].el_number == 8 && atoms_in[a.neighbor[k] as usize].valence == 1).count() == 1
+                    && (0..v).filter(|&k| a.bond_type[k] == 2 && atoms_in[a.neighbor[k] as usize].el_number == 7 && atoms_in[a.neighbor[k] as usize].charge == 0).count() == 1
+                    && (0..v).filter(|&k| a.bond_type[k] == 1 && atoms_in[a.neighbor[k] as usize].el_number == 6).count() == 2
+                    && (0..v).all(|k| a.bond_stereo[k] >= 0 && keep[a.neighbor[k] as usize])
+                    && !tgroups.iter().any(|t| t.endpoints.contains(&li) || (0..v).any(|k| t.endpoints.contains(&local[&newidx[a.neighbor[k] as usize]])));
+                let ok = ok || ok_p || ok_s6;
                 let tot_nb = v - (0..v).filter(|&k| !keep[a.neighbor[k] as usize]).count() + num_h[idx[g]] as usize;
                 let no_centre = a.charge == 0 && match a.el_number {
                     6 => (0..v).any(|k| a.bond_type[k] != 1) || tot_nb != 4 || num_h[idx[g]] >= 2,
