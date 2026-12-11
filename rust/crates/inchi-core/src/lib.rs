@@ -2208,7 +2208,7 @@ fn neutralize_pairs(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
         }
         let k = (0..a.valence as usize).find(|&k| {
             let b = &out[a.neighbor[k] as usize];
-            b.charge == -1 && (hetero(b.el_number) || b.el_number == 6) && !(a.el_number == 7 && b.el_number == 8) && matches!(a.bond_type[k], 1 | 2)
+            b.charge == -1 && (hetero(b.el_number) || b.el_number == 6) && matches!(a.bond_type[k], 1 | 2)
         })?;
         if !hetero(a.el_number) || a.radical != 0 {
             return None;
