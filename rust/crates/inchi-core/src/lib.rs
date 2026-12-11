@@ -1556,6 +1556,19 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     let ax = [pb.x - pa.x, pb.y - pa.y];
                     let cross = |o: usize, from: &InpAtom| ax[0] * (atoms_in[o].y - from.y) - ax[1] * (atoms_in[o].x - from.x);
                     let (mut sa_, mut sb_) = (cross(ta, pa), cross(tb, pa));
+                    // C (half_stereo_bond_parity) takes the cyclic order of an end's neighbours, not the side of the axis:
+                    // the two differ when both substituents are drawn on the same side
+                    let same_side = |sv: &Vec<usize>, t: usize, end: &InpAtom, partner: &InpAtom, side: f64| {
+                        let base = (partner.y - end.y).atan2(partner.x - end.x);
+                        let ccw = |o: usize| ((atoms_in[o].y - end.y).atan2(atoms_in[o].x - end.x) - base).rem_euclid(std::f64::consts::TAU);
+                        sv.iter().find(|&&o| o != t && cross(o, pa) * side > 1e-6).map(|&o| ccw(t) < ccw(o))
+                    };
+                    if let Some(first) = same_side(&sa, ta, pa, pb, sa_) {
+                        sa_ = if first { 1.0 } else { -1.0 };
+                    }
+                    if let Some(first) = same_side(&sb, tb, pb, pa, sb_) {
+                        sb_ = if first { -1.0 } else { 1.0 };
+                    }
                     if atoms_in.iter().any(|x| x.z != 0.0) {
                         // 3D: compare the substituents' components perpendicular to the double-bond axis
                         let d = [pb.x - pa.x, pb.y - pa.y, pb.z - pa.z];

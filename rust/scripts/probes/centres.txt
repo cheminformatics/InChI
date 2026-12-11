@@ -1,0 +1,16 @@
+C(F)(Cl)(Br)I
+CC(F)(Cl)Br
+CC(N)C(=O)O
+C1CCC(C)C(C)C1
+CC(O)C(N)C(F)Cl
+C1CC1(C)C(F)Cl
+CC(C)(F)C(Cl)Br
+OC(C)C(C)(F)Cl
+C1CCCC1(F)C(Cl)Br
+NC(C)C(O)C(S)C
+C(F)(Cl)C(Br)I
+CC(F)C(Cl)C(Br)I
+C1CC(C)(F)CC1C(Cl)Br
+C1(N)C(CC)C1
+C1(N)C(F)C1
+CC=C1CC1C
