@@ -1902,6 +1902,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                         // equal parities on equivalent atoms (C2-symmetric acetals) leave the atom non-stereogenic
                         let differ = listed.iter().any(|e| e.1 == 3 || listed.iter().any(|f| f.0 == e.0 && f.1 != e.1));
                         if ring_eq && !sp2 && h <= 1 && cadj[x].len() + h == 4 && (0..a.valence as usize).all(|k| a.bond_stereo[k] <= 0) && listed.len() >= 2 && ((h == 1 && differ) || (h == 0 && ring_pairs >= 2)) {
+                            if h == 1 { between.push(c.canon_rank[x]); continue; }
                             { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO between-ring {}", line!()); } return Err(Unsupported::Stereo) };
                         }
                         continue;
