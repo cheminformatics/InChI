@@ -32,6 +32,16 @@ pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 /// Like [`inchi_simple`]; with `ignore_stereo` wedge bonds are accepted and produce no stereo layers
 /// (the result is then only correct for structures without real stereochemistry; used for measuring).
 pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
+    let first = inchi_drawn(atoms_in, ignore_stereo);
+    if matches!(first, Err(Unsupported::Charge | Unsupported::Tautomer)) {
+        if let Some(n) = neutralize_pairs(atoms_in) {
+            return inchi_drawn(&n, ignore_stereo);
+        }
+    }
+    first
+}
+
+fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
     }
@@ -921,6 +931,9 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
             for (li, &g) in members.iter().enumerate() {
                 let a = &atoms_in[idx[g]];
                 let v = a.valence as usize;
+                if matches!(a.el_number, 33 | 51) && a.bond_type[..v].iter().any(|&t| t == 2) {
+                    continue; // As/Sb with a double bond is never a stereocentre in C
+                }
                 let wedged_real = (0..v).any(|k| a.bond_stereo[k] > 0 && !(a.bond_stereo[k] == 3 && a.bond_type[k] == 2));
                 let nonflat = (0..v).any(|k| (a.z - atoms_in[a.neighbor[k] as usize].z).abs() > 1e-6);
                 let wedged = wedged_real || nonflat;
@@ -1833,7 +1846,8 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     let a = &atoms_in[idx[members[x]]];
                     let sp2 = (0..a.valence as usize).any(|k| a.bond_type[k] == 2);
                     let h = num_h[idx[members[x]]] as usize;
-                    if a.el_number != 6 || (!sp2 && (h > 1 || cadj[x].len() + h != 4)) || stereo.iter().any(|e| e.0 == c.canon_rank[x]) || undef_ranks.contains(&c.canon_rank[x]) {
+                    let hetero = matches!(a.el_number, 15 | 16 | 34 | 52) && cadj[x].len() >= 3;
+                    if (!hetero && (a.el_number != 6 || (!sp2 && (h > 1 || cadj[x].len() + h != 4)))) || stereo.iter().any(|e| e.0 == c.canon_rank[x]) || undef_ranks.contains(&c.canon_rank[x]) {
                         continue;
                     }
                     let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -1891,6 +1905,13 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     let stereogenic = p.0 != q.0 || p.0.iter().any(|e| e.2 == 3) || p.1 || q.1;
                     if !stereogenic {
                         continue;
+                    }
+                    if hetero && !stereo.is_empty() {
+                        // sulfoxide/phosphine-oxide type centre between differing arms: pseudo-asymmetric in C, not ported
+                        { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO between-hetero {}", line!()); } return Err(Unsupported::Stereo) };
+                    }
+                    if hetero {
+                        continue; // only bond stereo around: C lists no tetrahedral entry
                     }
                     if sp2 {
                         // the double bond at this atom becomes stereogenic: not ported
@@ -2173,6 +2194,37 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
 }
 
 /// `MakeTautString`: `(H2,5,6)(H,7,8)` from `[ngroups, (len, H, -, endpoints..)..]`.
+/// Ylide-like structures: when every charge belongs to a bonded +1/-1 pair, C's result is that of the neutral
+/// form with one more bond order in each pair (checked against C on 3,900 corpus records). N+/O- pairs, hydrogen
+/// and boron behave differently and are left alone. `None` when the rule does not apply.
+fn neutralize_pairs(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
+    let hetero = |z: u8| matches!(z, 7 | 8 | 14 | 15 | 16 | 33 | 34 | 51 | 52);
+    let mut out = at.to_vec();
+    let mut paired = false;
+    for i in 0..at.len() {
+        let a = &at[i];
+        if a.charge != 1 {
+            continue;
+        }
+        let k = (0..a.valence as usize).find(|&k| {
+            let b = &out[a.neighbor[k] as usize];
+            b.charge == -1 && (hetero(b.el_number) || b.el_number == 6) && !(a.el_number == 7 && b.el_number == 8) && matches!(a.bond_type[k], 1 | 2)
+        })?;
+        if !hetero(a.el_number) || a.radical != 0 {
+            return None;
+        }
+        let j = a.neighbor[k] as usize;
+        let back = (0..out[j].valence as usize).find(|&q| out[j].neighbor[q] as usize == i)?;
+        for (x, q) in [(i, k), (j, back)] {
+            out[x].bond_type[q] += 1;
+            out[x].chem_bonds_valence += 1;
+            out[x].charge = 0;
+        }
+        paired = true;
+    }
+    (paired && out.iter().all(|a| a.charge == 0 && a.radical == 0)).then_some(out)
+}
+
 /// Replaces aromatic bonds by alternating single/double bonds. The molfile conversion has already fixed
 /// `chem_bonds_valence`, so an atom needs a double bond exactly when that exceeds its sigma bonds by one.
 /// `None` when there is nothing to do or no such assignment exists.

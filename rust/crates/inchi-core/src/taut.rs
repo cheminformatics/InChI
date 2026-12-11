@@ -47,7 +47,7 @@ struct Eif {
 /// (ext #921: S(=NAc)(NHAc)R registers only the amides; #922: N=C(OH) is no donor yet).
 fn s4n_ok(at: &[TAtom], s: usize) -> bool {
     at[s].bonds.iter().any(|&(e, o)| at[e].z == 7 && o == 2)
-        && at[s].bonds.iter().any(|&(e, _)| matches!(at[e].z, 7 | 8) && at[e].num_h > 0)
+        && at[s].bonds.iter().any(|&(e, _)| matches!(at[e].z, 7 | 8 | 16 | 34) && at[e].num_h > 0)
         && at[s].bonds.iter().filter(|&&(e, _)| at[e].z == 7 && at[e].bonds.iter().any(|&(c, bo)| c != s && bo == 1 && at[c].z == 6 && at[c].bonds.iter().any(|&(w, o)| w != e && o == 2 && matches!(at[w].z, 7 | 8 | 16)))).count() < 2
 }
 
@@ -202,8 +202,8 @@ pub fn find_groups(at: &[TAtom]) -> Result<Vec<TGroup>, NeedsBns> {
                     return Err(NeedsBns(12)); // S-H hypervalent sulfur: not understood
                 }
             }
-            // empirical: S(IV) (e.g. sulfinamide) is not a centerpoint, S(VI) is
-            if at[z].z == 16 && at[z].bonds.iter().map(|b| b.1 as i32).sum::<i32>() - (at[z].bonds.len() as i32) < 2 && at[z].num_h == 0 {
+            // S(IV), Se(IV), Te(IV) (e.g. sulfinamide) are not centerpoints, S(VI) is
+            if matches!(at[z].z, 16 | 34 | 52) && at[z].bonds.iter().map(|b| b.1 as i32).sum::<i32>() - (at[z].bonds.len() as i32) < 2 && at[z].num_h == 0 {
                 if s4n_ok(at, z) {
                     // S(IV)=N (ring sulfilimides): C registers the N atoms across the S, so it is a centrepoint
                 } else {
@@ -458,8 +458,8 @@ pub fn find_groups(at: &[TAtom]) -> Result<Vec<TGroup>, NeedsBns> {
                     let chk = |nn: usize, oo: usize| at[nn].z == 7 && at[nn].num_h >= 1 && matches!(at[oo].z, 8 | 16) && at[nn].bonds.iter().any(|&(m, k)| k == 1 && at[m].z == 15 && at[m].bonds.iter().any(|&(w, k2)| w == oo && k2 == 2));
                     chk(v1, v2) || chk(v2, v1)
                 };
-                // sulfinic acid / sulfinate: O-H and =O on a sulfur
-                let s_mid = d == 2 && at[v1].z == 8 && at[v2].z == 8 && at[v1].bonds.iter().any(|&(m, k1)| at[m].z == 16 && at[m].bonds.iter().any(|&(w, k2)| w == v2 && k1 != k2));
+                // sulfinic and sulfinothioic acids: O-H/S-H and =O/=S on a sulfur
+                let s_mid = d == 2 && matches!(at[v1].z, 8 | 16 | 34) && matches!(at[v2].z, 8 | 16 | 34) && at[v1].bonds.iter().any(|&(m, k1)| matches!(at[m].z, 16 | 34 | 52) && at[m].bonds.iter().any(|&(w, k2)| w == v2 && k1 != k2));
                 let tro = d == 3 && {
                     let flex: Vec<bool> = group.iter().map(|&g| g != 0).collect();
                     let altset = alt_bond_set(at, &flex);
@@ -540,8 +540,8 @@ pub fn find_groups(at: &[TAtom]) -> Result<Vec<TGroup>, NeedsBns> {
                         skipped3.push((v1, v2));
                         continue;
                     }
-                    if d == 2 && at[v1].bonds.iter().any(|&(m, _)| at[m].bonds.iter().any(|&(w, _)| w == v2) && matches!(at[m].z, 5 | 14 | 16)) {
-                        continue; // no group across a B/Si/S centre (boronic/silicic acids, sulfinamides)
+                    if d == 2 && at[v1].bonds.iter().any(|&(m, _)| at[m].bonds.iter().any(|&(w, _)| w == v2) && matches!(at[m].z, 5 | 14 | 16 | 34 | 52)) {
+                        continue; // no group across a B/Si/S/Se/Te centre (boronic/silicic acids, sulfinamides)
                     }
                     return Err(NeedsBns(7));
                 }

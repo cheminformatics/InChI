@@ -1,7 +1,7 @@
 #!/bin/sh
 # Full probe gate: every list in every mode; the only acceptable result is BAD 0 everywhere. Takes ~20 min (3d is slow).
 cd "$(dirname "$0")"
-L="bonds.txt graphs.txt n1.txt n2.txt n3.txt n4.txt n5.txt n6.txt n7.txt n8.txt n9.txt symmetric.txt ringylidene.txt enamine.txt meso.txt"
+L="bonds.txt graphs.txt n1.txt n2.txt n3.txt n4.txt n5.txt n6.txt n7.txt n8.txt n9.txt symmetric.txt ringylidene.txt enamine.txt meso.txt ylide.txt chalcogen.txt"
 for m in flat wedge 3d jitter linear; do
     echo "== $m"
     python3 probe.py --mode $m --seeds 2 --max-show 4 $L
