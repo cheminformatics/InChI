@@ -1229,7 +1229,11 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                 orbs.sort_unstable();
                 orbs.dedup();
                 let balanced = orbs.iter().all(|&o| orbit_par.iter().filter(|x| x.0 == o && x.1 == 1).count() == orbit_par.iter().filter(|x| x.0 == o && x.1 == 2).count());
-                if balanced && (!ring_pair_ranks.is_empty() || stereo.len() != 2) {
+                let rp_apart = !ring_pair_locals.is_empty() && ring_pair_locals.iter().all(|&(_, l)| {
+                    let rc = ring_component(&cadj, l);
+                    rc != usize::MAX && stereo.iter().all(|sx| (0..m).filter(|&x| c.canon_rank[x] == sx.0).all(|x| ring_component(&cadj, x) != rc))
+                });
+                if balanced && ((!ring_pair_ranks.is_empty() && !rp_apart) || stereo.len() != 2) {
                     { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO meso {}", line!()); } return Err(Unsupported::Stereo) };
                 } else if balanced {
                     meso = true;
