@@ -1174,11 +1174,12 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             stereo.sort_unstable();
             // an orbit holding both parities: C picks the numbering inside the orbit by minimising the
             // whole stereo layer (including under inversion); not reproduced
+            let mut mixed_orbits: Vec<Vec<u16>> = Vec::new();
             if orbit_par.len() == stereo.len() {
                 for &(o, _) in &orbit_par {
                     let c1 = orbit_par.iter().filter(|x| x.0 == o && x.1 == 1).count();
                     let c2 = orbit_par.iter().filter(|x| x.0 == o && x.1 == 2).count();
-                    if c1 > 0 && c2 > 0 && orbit_par.iter().all(|x| orbit_par.iter().filter(|y| y.0 == x.0 && y.1 == 1).count() == orbit_par.iter().filter(|y| y.0 == x.0 && y.1 == 2).count()) {
+                    if c1 > 0 && c1 == c2 {
                         let mut ranks: Vec<u16> = rank_orbit.iter().filter(|x| x.1 == o).map(|x| x.0).collect();
                         ranks.sort_unstable();
                         let mut pars: Vec<u8> = ranks.iter().map(|r| stereo.iter().find(|x| x.0 == *r).map_or(1, |x| x.1 as u8)).collect();
@@ -1191,10 +1192,29 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                                 e.1 = *p as _;
                             }
                         }
+                        if !mixed_orbits.contains(&ranks) { mixed_orbits.push(ranks.clone()); }
                     } else if c1 > 0 && c2 > 0 {
                         { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO mixed-orbit {}", line!()); } return Err(Unsupported::Stereo) };
                     }
                 }
+            }
+            let all_bal = orbit_par.len() == stereo.len() && orbit_par.iter().all(|x| orbit_par.iter().filter(|y| y.0 == x.0 && y.1 == 1).count() == orbit_par.iter().filter(|y| y.0 == x.0 && y.1 == 2).count());
+            if !all_bal && (mixed_orbits.len() > 1 || (!mixed_orbits.is_empty() && atoms_in.iter().any(|x| matches!(x.el_number, 15 | 16) && x.valence >= 4))) {
+                // several swapped orbits are numbered together; a hetero centre between equivalent arms may be pseudo-asymmetric: not ported
+                { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO mixed-orbit-more {}", line!()); } return Err(Unsupported::Stereo) };
+            }
+            if !all_bal && !mixed_orbits.is_empty() {
+                // swapping the numbering inside a balanced orbit equals inverting that orbit: C keeps the variant whose
+                // printed (first centre '-') layer is the smaller one
+                let printed = |v: &[(u16, _)]| -> Vec<i32> { let f = v.first().map_or(false, |x| x.1 == 2); v.iter().map(|x| if f && x.1 != 3 { 3 - x.1 as i32 } else { x.1 as i32 }).collect() };
+                let mut alt = stereo.clone();
+                for ranks in &mixed_orbits {
+                    let ps: Vec<_> = ranks.iter().map(|r| alt.iter().find(|x| x.0 == *r).map_or(1, |x| x.1)).collect();
+                    for (r, p) in ranks.iter().zip(ps.iter().rev()) {
+                        if let Some(e) = alt.iter_mut().find(|x| x.0 == *r) { e.1 = *p; }
+                    }
+                }
+                if printed(&alt) < printed(&stereo) { stereo = alt; }
             }
             // possible meso compound: every orbit of stereocentres carries both parities equally
             if orbit_par.len() == stereo.len() && stereo.len() >= 2 {
