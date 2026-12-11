@@ -883,6 +883,7 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
         let mut ring_pair_locals: Vec<(u16, usize)> = Vec::new();
         let mut bstereo: Vec<(u16, u16, i8)> = Vec::new();
         let mut meso = false;
+        let mut c_pseudo = 0usize;
         let mut either_seen = false;
         let mut cage_unc = false;
         let mut other_unc = false;
@@ -1199,6 +1200,46 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO meso {}", line!()); } return Err(Unsupported::Stereo) };
                 } else if balanced {
                     meso = true;
+                    // an unmarked carbon between two equivalent acyclic branches that hold one centre each, of opposite
+                    // parity, is pseudo-asymmetric: C lists it as `?`
+                    if st_symm.len() == m && stereo.len() == 2 {
+                        for x in 0..m {
+                            let a = &atoms_in[idx[members[x]]];
+                            let h = num_h[idx[members[x]]] as usize;
+                            if a.el_number != 6 || h > 1 || cadj[x].len() + h != 4 || (0..a.valence as usize).any(|k| a.bond_type[k] != 1) || stereo.iter().any(|s| s.0 == c.canon_rank[x]) {
+                                continue;
+                            }
+                            let mut pairs: Vec<(usize, usize)> = Vec::new();
+                            for (i, &u) in cadj[x].iter().enumerate() {
+                                pairs.extend(cadj[x].iter().skip(i + 1).filter(|&&w| st_symm[u] == st_symm[w]).map(|&w| (u, w)));
+                            }
+                            if pairs.len() != 1 || ring_through(&cadj, x, pairs[0].0, pairs[0].1) {
+                                continue;
+                            }
+                            let centres = |start: usize| {
+                                let mut seen = vec![false; m];
+                                seen[x] = true;
+                                seen[start] = true;
+                                let mut st = vec![start];
+                                let mut n = 0;
+                                while let Some(u) = st.pop() {
+                                    n += stereo.iter().filter(|s| s.0 == c.canon_rank[u]).count();
+                                    for &w in &cadj[u] {
+                                        if !seen[w] {
+                                            seen[w] = true;
+                                            st.push(w);
+                                        }
+                                    }
+                                }
+                                n
+                            };
+                            if centres(pairs[0].0) == 1 && centres(pairs[0].1) == 1 {
+                                undefined_centre = true;
+                                undef_ranks.push(c.canon_rank[x]);
+                                c_pseudo += 1;
+                            }
+                        }
+                    }
                     for (r, orbs) in &p_pseudo {
                         let r = *r;
                         if orbit_par.iter().any(|x| orbs.contains(&(x.0 as u16))) {
@@ -1213,6 +1254,10 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                 // so that the first parity is '-'; one automorphism flips every such centre, and the mirror image is the same compound
                 if !tie_locals.iter().all(|&x| tie_locals.iter().any(|&y| y != x && ring_component(&cadj, x) == ring_component(&cadj, y) && ring_component(&cadj, x) != usize::MAX)) {
                     { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO tie-partner {}", line!()); } return Err(Unsupported::Stereo) };
+                }
+                if st_symm.len() == m && tie_locals.iter().any(|&x| (0..m).any(|y| st_symm[y] == st_symm[x] && !tie_locals.contains(&y))) {
+                    // 1,3,5-trisubstituted rings and the like with one member of the orbit unmarked: C drops the whole `/t`
+                    { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO tie-orbit {}", line!()); } return Err(Unsupported::Stereo) };
                 }
                 if stereo.len() != tie_ranks.len() || stereo.len() < 2 {
                     { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO tie-mixed {}", line!()); } return Err(Unsupported::Stereo) };
@@ -1719,8 +1764,9 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
             })) {
                 { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO cyclopropane ylidene {}", line!()); } return Err(Unsupported::Stereo) };
             }
-            if !stereo.is_empty() && st_symm.len() == m && (0..m).any(|x| {
-                // allene axis with stereo-capable ends: C lists it as `?` (or defines it) next to other stereo: not ported
+            if (!stereo.is_empty() || atoms_in.iter().any(|x| x.z != 0.0)) && st_symm.len() == m && (0..m).any(|x| {
+                // allene axis with stereo-capable ends: C lists it as `?` (or defines it) next to other stereo, and
+                // defines it from real 3D coordinates: not ported
                 let a = &atoms_in[idx[members[x]]];
                 let dbl: Vec<usize> = (0..a.valence as usize).filter(|&k| a.bond_type[k] == 2).map(|k| a.neighbor[k] as usize).collect();
                 a.el_number == 6 && dbl.len() == 2 && dbl.iter().all(|&e| {
@@ -1790,7 +1836,7 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
             iso: iso_list,
             bstereo,
             meso,
-            pseudo_p: meso && !p_pseudo.is_empty() && undef_ranks.len() == p_pseudo.len(),
+            pseudo_p: meso && p_pseudo.len() + c_pseudo > 0 && undef_ranks.len() == p_pseudo.len() + c_pseudo,
             stereo,
             formula: layers::hill_formula(&counts),
             natoms: m,
