@@ -863,6 +863,12 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                 if capable && split && (marked || !dbl.is_empty()) {
                     return Err(Unsupported::Isotopes);
                 }
+                // a ring ylidene with equivalent ring neighbours becomes stereogenic when labels split anything across the ring
+                let ring_ylidene = !dbl.is_empty() && others.iter().enumerate().any(|(i, &u)| others.iter().skip(i + 1).any(|&w| st_symm[u] == st_symm[w] && ring_through(&cadj, x, u, w)));
+                let classes = |v: &mut Vec<u32>| { v.sort_unstable(); v.dedup(); v.len() };
+                if ring_ylidene && classes(&mut iso_col.clone()) > classes(&mut st_symm.iter().map(|&y| y as u32).collect()) {
+                    return Err(Unsupported::Isotopes);
+                }
                 // an unmarked new centre is listed (`?`) in an isotopic `/t` layer only next to other stereo
                 iso_new_centre |= capable && split;
             }
@@ -1480,7 +1486,6 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                             if a.el_number == 6 && b.el_number == 6 && [(&sa, li), (&sb, lj)].iter().any(|&(sv, l)| subst_ring(sv, l) && sv.iter().all(|&o| (0..atoms_in[o].valence as usize).any(|q| { let nb = atoms_in[o].neighbor[q] as usize; keep[nb] && tgroups.iter().any(|t| t.endpoints.contains(&lc(nb))) }))) {
                                 continue; // both equivalent ring neighbours are mobile-H endpoints of one group: the bond ends are constitutionally equal
                             }
-                            { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO ring-equiv {}", line!()); } return Err(Unsupported::Stereo) };
                         }
                         // equivalent substituents that are pendant subtrees (isobutenyl =C(CH3)2, =CCl2, =C(CF3)2): swapping them is an automorphism
                         // fixing everything else, so no other stereo can break the tie and the bond is never stereogenic
@@ -1553,14 +1558,19 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     }) {
                         { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO {}", line!()); } return Err(Unsupported::Stereo) };
                     }
-                    // enamine-type substituents (N-H on the sp2 carbon): C's parity differs, not understood
-                    // primary amines on the sp2 carbon refuse next to tetrahedral stereo (inchi.sdf #1666); a mobile-H endpoint refuses only if it has symmetry mates (C's tie-break between equivalent numberings is not reproduced)
-                    let azo_present = (0..atoms_in.len()).any(|x| atoms_in[x].el_number == 7 && (0..atoms_in[x].valence as usize).any(|k| atoms_in[x].bond_type[k] == 2 && atoms_in[atoms_in[x].neighbor[k] as usize].el_number == 7));
-                    let ep_has_mates = tgroups.iter().any(|t| t.endpoints.iter().any(|&e| (0..m).filter(|&x| st_symm[x] == st_symm[e]).count() > 1));
-                    if !(a.el_number == 7 && b.el_number == 7 && tgroups.iter().any(|t| t.endpoints.contains(&li) || t.endpoints.contains(&lj))) && sa.iter().chain(sb.iter()).any(|&o| atoms_in[o].el_number == 7 && num_h[o] > 0 && ((num_h[o] > 1 && !stereo.is_empty()) || (azo_present && ep_has_mates && tgroups.iter().any(|t| t.endpoints.contains(&local[&newidx[o]]))))) {
-                        { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO {}", line!()); } return Err(Unsupported::Stereo) };
+                    // C (half_stereo_bond_parity): an end has no parity when two of its bonds point the same way, or its single
+                    // substituent is straight, within MIN_SINE (0.03 rad); the bond is then treated like an 'either' bond
+                    let straight = |x: &InpAtom| matches!(x.el_number, 6 | 7) && (2..=3).contains(&x.valence) && !atoms_in.iter().any(|y| y.z != 0.0) && {
+                        let v = |q: usize| { let o = &atoms_in[x.neighbor[q] as usize]; (o.y - x.y).atan2(o.x - x.x) };
+                        let between = |p: usize, q: usize| { let d = (v(p) - v(q)).abs(); d.min(std::f64::consts::TAU - d) };
+                        let n = x.valence as usize;
+                        (0..n).any(|p| (p + 1..n).any(|q| between(p, q) < 0.03)) || (n == 2 && std::f64::consts::PI - between(0, 1) < 0.03)
+                    };
+                    let linear = a.bond_type[k] == 2 && matches!(a.el_number, 6 | 7) && matches!(b.el_number, 6 | 7) && (straight(a) || straight(b));
+                    if linear && !stereo.is_empty() {
+                        { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO linear {}", line!()); } return Err(Unsupported::Stereo) };
                     }
-                    if a.bond_stereo[k] == 3 && a.bond_type[k] == 2 {
+                    if (a.bond_stereo[k] == 3 || linear) && a.bond_type[k] == 2 {
                         either_seen = true;
                         { let (r1, r2) = (c.canon_rank[li], c.canon_rank[lj]); if !tgroups.iter().any(|t| t.endpoints.contains(&li) || t.endpoints.contains(&lj)) { either_bonds.push((r1.max(r2), r1.min(r2))); } else { either_bonds_other = true; } }
                         continue; // 'either' double bond: no stereo layer unless other bond stereo exists (then `?`)
@@ -1698,6 +1708,11 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                 bstereo.sort_unstable();
             }
             if either_seen && !bstereo.is_empty() && !either_bonds_other && st_symm.len() == m {
+                let orbit = |h: u16, l: u16| { let cls = |r: u16| (0..m).find(|&x| c.canon_rank[x] == r).map(|x| st_symm[x]); let (x, y) = (cls(h), cls(l)); (x.max(y), x.min(y)) };
+                if either_bonds.iter().any(|&(h, l)| bstereo.iter().any(|e| orbit(e.0, e.1) == orbit(h, l))) {
+                    // C numbers the defined one of two equivalent bonds first: not reproduced
+                    { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO either-orbit {}", line!()); } return Err(Unsupported::Stereo) };
+                }
                 for &(h, l) in &either_bonds {
                     bstereo.push((h, l, 3));
                 }

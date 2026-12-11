@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Differential probes: build molfiles from simple SMILES and compare C inchi-1 with inchi-simple.
 
-usage: probe.py [--mode flat|wedge|3d] [--iso heavy|dt] [--seeds N] [--show-ref] smiles.txt...
+usage: probe.py [--mode flat|wedge|3d|jitter|linear] [--iso heavy|dt] [--seeds N] [--show-ref] smiles.txt...
   flat   2D layout without wedges
   wedge  2D layout with seeded random wedges/hashes
   3d     seeded 3D embedding (real z coordinates, planar double bonds)
+  jitter wedge mode with every atom displaced at random (non-ideal angles and lengths)
+  linear flat mode with one (non-ring) substituent of each double-bond end drawn at 168-180 degrees to the double bond
 --iso heavy puts 1-5 random isotope labels (M  ISO) on the atoms; --iso dt adds 1-3 explicit D/T atoms on
 carbons (sometimes with one heavy label). The seed drives both the labels and the layout.
 SMILES subset: organic atoms, [X+]/[X-], - = #, branches, ring digits (no aromatic lowercase)."""
@@ -147,7 +149,32 @@ def molfile(smi, mode='flat', seed=0, kind=None):
         pos = embed3d(atoms, bonds, rnd)
     else:
         pos = layout2d(atoms, bonds)
-    if mode == 'wedge':
+    if mode == 'linear':
+        adj = adjacency(len(atoms), bonds)
+        pos = list(pos)
+        for a, b, t in bonds:
+            if t != 2: continue
+            end, other = (a, b) if rnd.random() < 0.5 else (b, a)
+            subs = [u for u, _ in adj[end] if u != other]
+            if not subs: continue
+            s = rnd.choice(subs)
+            base = math.atan2(pos[other][1] - pos[end][1], pos[other][0] - pos[end][0])
+            ang = base + rnd.choice((-1, 1)) * math.radians(rnd.choice((168, 172, 174, 176, 177, 178, 178.5, 179, 180)))
+            # rotate the whole branch behind s about the end atom; ring substituents are left alone
+            branch, todo = {s}, [s]
+            while todo:
+                for w, _ in adj[todo.pop()]:
+                    if w != end and w not in branch:
+                        branch.add(w); todo.append(w)
+            if any(w in branch for w, _ in adj[end] if w != s): continue
+            turn = ang - math.atan2(pos[s][1] - pos[end][1], pos[s][0] - pos[end][0])
+            cx, cy = pos[end][0], pos[end][1]
+            for w in branch:
+                x, y = pos[w][0] - cx, pos[w][1] - cy
+                pos[w] = (cx + x * math.cos(turn) - y * math.sin(turn), cy + x * math.sin(turn) + y * math.cos(turn), 0.0)
+    if mode == 'jitter':
+        pos = [(x + rnd.uniform(-0.6, 0.6), y + rnd.uniform(-0.6, 0.6), z) for x, y, z in pos]
+    if mode in ('wedge', 'jitter'):
         adj = adjacency(len(atoms), bonds)
         bonds = list(bonds)
         used = set()
@@ -185,7 +212,7 @@ def run_one(job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--mode', choices=('flat', 'wedge', '3d'), default='flat')
+    ap.add_argument('--mode', choices=('flat', 'wedge', '3d', 'jitter', 'linear'), default='flat')
     ap.add_argument('--iso', choices=('heavy', 'dt'))
     ap.add_argument('--seeds', type=int, default=1)
     ap.add_argument('--show-ref', action='store_true')
