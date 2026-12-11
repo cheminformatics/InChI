@@ -1354,7 +1354,13 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                         if (0..xv).filter(|&q| x.bond_type[q] == 2).count() != 1 || (0..xv).any(|q| x.bond_type[q] > 2) {
                             return None; // cumulene / aromatic: not handled
                         }
-                        let s: Vec<usize> = (0..xv).map(|q| x.neighbor[q] as usize).filter(|&o| o != other && keep[o]).collect();
+                        let mut s: Vec<usize> = (0..xv).map(|q| x.neighbor[q] as usize).filter(|&o| o != other && keep[o]).collect();
+                        if s.is_empty() && x.el_number == 7 && x.charge == 0 && x.num_h == 0 && xv == 2 && p_total == 0 && !betaine && atoms_in.iter().all(|y| y.charge == 0) {
+                            // =NH with the H drawn as an atom: C reads the bond parity from the H position
+                            if let Some(h) = (0..xv).map(|q| x.neighbor[q] as usize).find(|&o| o != other && atoms_in[o].el_number == 1) {
+                                s.push(h);
+                            }
+                        }
                         if s.len() > 2 {
                             return None;
                         }
@@ -1632,7 +1638,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                         if std::env::var("ST_DEBUG").is_ok() { eprintln!("NOK {}{} chg={}{} h={}{} v={}{}", a.el_number.min(b.el_number), a.el_number.max(b.el_number), a.charge, b.charge, num_h[ia], num_h[ib], a.valence, b.valence); }
                         { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO {}", line!()); } return Err(Unsupported::Stereo) };
                     }
-                    let top = |sv: &Vec<usize>| *sv.iter().max_by_key(|&&o| c.canon_rank[lc(o)]).unwrap();
+                    let top = |sv: &Vec<usize>| if sv.len() == 1 { sv[0] } else { *sv.iter().max_by_key(|&&o| c.canon_rank[lc(o)]).unwrap() };
                     let (ta, tb) = (top(&sa), top(&sb));
                     let (pa, pb) = (&atoms_in[ia], &atoms_in[ib]);
                     let ax = [pb.x - pa.x, pb.y - pa.y];

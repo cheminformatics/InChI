@@ -10,7 +10,7 @@ usage: probe.py [--mode flat|wedge|3d|jitter|linear] [--iso heavy|dt] [--seeds N
 --iso heavy puts 1-5 random isotope labels (M  ISO) on the atoms; --iso dt adds 1-3 explicit D/T atoms on
 carbons (sometimes with one heavy label). The seed drives both the labels and the layout.
 SMILES subset: organic atoms, [X+]/[X-], - = #, branches, ring digits. Lowercase c n o s p write aromatic
-(type 4) bonds; [nH] adds an explicit H atom."""
+(type 4) bonds; [nH] and [NH^] add an explicit H atom."""
 import argparse, math, os, random, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -41,7 +41,7 @@ def parse(smi):
             m = re.match(r'([A-Z][a-z]?|[cnosp])(H\d*)?([+-]\d*)?', smi[i + 1:j])
             el, hs, g = m.group(1), m.group(2), m.group(3)
             low = el.islower(); el = el.capitalize()
-            if low and hs: pyrrole.append(len(atoms))
+            if (low and hs) or '^' in smi[i + 1:j]: pyrrole.append(len(atoms))
             ch = 0 if not g else (1 if g[0] == '+' else -1) * int(g[1:] or 1)
             i = j + 1
         else:
