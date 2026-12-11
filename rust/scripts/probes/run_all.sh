@@ -14,3 +14,12 @@ for k in heavy dt; do
         python3 probe.py --iso $k --mode $m --seeds 2 --max-show 4 $L centres.txt
     done
 done
+# aromatic (type 4) bond input; not in 3d mode (slow)
+for m in flat wedge jitter linear; do
+    echo "== aromatic $m"
+    python3 probe.py --mode $m --seeds 2 --max-show 4 aromatic.txt aromatic2.txt
+done
+for k in heavy dt; do
+    echo "== aromatic iso $k"
+    python3 probe.py --iso $k --mode flat --seeds 2 --max-show 4 aromatic.txt aromatic2.txt
+done

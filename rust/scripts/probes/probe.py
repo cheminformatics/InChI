@@ -9,7 +9,8 @@ usage: probe.py [--mode flat|wedge|3d|jitter|linear] [--iso heavy|dt] [--seeds N
   linear flat mode with one (non-ring) substituent of each double-bond end drawn at 168-180 degrees to the double bond
 --iso heavy puts 1-5 random isotope labels (M  ISO) on the atoms; --iso dt adds 1-3 explicit D/T atoms on
 carbons (sometimes with one heavy label). The seed drives both the labels and the layout.
-SMILES subset: organic atoms, [X+]/[X-], - = #, branches, ring digits (no aromatic lowercase)."""
+SMILES subset: organic atoms, [X+]/[X-], - = #, branches, ring digits. Lowercase c n o s p write aromatic
+(type 4) bonds; [nH] adds an explicit H atom."""
 import argparse, math, os, random, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -20,30 +21,38 @@ R_EXE = os.environ.get('RUST_INCHI', os.path.join(ROOT, 'rust', 'target', 'relea
 
 def parse(smi):
     atoms, bonds, stack, rings, prev, order, i = [], [], [], {}, None, 1, 0
+    arom, single, pyrrole = [], False, []
     while i < len(smi):
         c = smi[i]
         if c == '(': stack.append(prev); i += 1; continue
         if c == ')': prev = stack.pop(); i += 1; continue
-        if c in '=#-': order = {'=': 2, '#': 3, '-': 1}[c]; i += 1; continue
+        if c in '=#-': order = {'=': 2, '#': 3, '-': 1}[c]; single = c == '-'; i += 1; continue
         if c == '.': prev = None; i += 1; continue
         if c in '/\\': i += 1; continue
         if c.isdigit():
             if c in rings:
-                j, o = rings.pop(c); bonds.append((j, prev, max(o, order)))
+                j, o = rings.pop(c); o = max(o, order)
+                bonds.append((j, prev, 4 if o == 1 and not single and arom[j] and arom[prev] else o))
             else:
                 rings[c] = (prev, order)
-            order = 1; i += 1; continue
+            order, single = 1, False; i += 1; continue
         if c == '[':
             j = smi.index(']', i)
-            m = re.match(r'([A-Z][a-z]?)(?:H\d*)?([+-]\d*)?', smi[i + 1:j])
-            el, g = m.group(1), m.group(2)
+            m = re.match(r'([A-Z][a-z]?|[cnosp])(H\d*)?([+-]\d*)?', smi[i + 1:j])
+            el, hs, g = m.group(1), m.group(2), m.group(3)
+            low = el.islower(); el = el.capitalize()
+            if low and hs: pyrrole.append(len(atoms))
             ch = 0 if not g else (1 if g[0] == '+' else -1) * int(g[1:] or 1)
             i = j + 1
         else:
-            el = re.match(r'Cl|Br|[BCNOSPFI]', smi[i:]).group(0); i += len(el); ch = 0
-        atoms.append((el, ch))
-        if prev is not None: bonds.append((prev, len(atoms) - 1, order))
-        prev, order = len(atoms) - 1, 1
+            el = re.match(r'Cl|Br|[BCNOSPFIcnosp]', smi[i:]).group(0); i += len(el); ch = 0
+            low = el.islower(); el = el.capitalize()
+        atoms.append((el, ch)); arom.append(low)
+        if prev is not None:
+            bonds.append((prev, len(atoms) - 1, 4 if order == 1 and not single and low and arom[prev] else order))
+        prev, order, single = len(atoms) - 1, 1, False
+    for a in pyrrole:
+        atoms.append(('H', 0)); bonds.append((a, len(atoms) - 1, 1))
     return atoms, bonds
 
 

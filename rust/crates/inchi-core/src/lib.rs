@@ -35,6 +35,14 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
     }
+    // a neutral carbon with four neighbours (implicit H included) cannot take part in an aromatic ring: C rejects it
+    if atoms_in.iter().any(|a| a.el_number == 6 && a.charge == 0 && a.valence as i32 + a.num_h as i32 >= 4 && (0..a.valence as usize).any(|k| a.bond_type[k] == 4)) {
+        return Err(Unsupported::OddBond);
+    }
+    // aromatic (type 4) bonds: write one Kekule form, which C's bond network treats the same way
+    if let Some(k) = kekulize(atoms_in) {
+        return inchi_with(&k, ignore_stereo);
+    }
     taut::HAS_HALIDE.store(atoms_in.iter().any(|x| x.charge == -1 && x.valence == 0 && matches!(x.el_number, 9 | 17 | 35 | 53)), std::sync::atomic::Ordering::Relaxed);
     // an alkali metal drawn with a single covalent bond is an ion pair for C: the bond is cut, the neighbour becomes an anion
     if atoms_in.iter().any(|a| matches!(a.el_number, 3 | 11 | 19 | 37 | 55) && a.valence == 1 && a.charge == 0 && a.bond_type[0] == 1 && (matches!(a.el_number, 19 | 37 | 55) || atoms_in[a.neighbor[0] as usize].el_number != 6)) {
@@ -2165,6 +2173,67 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
 }
 
 /// `MakeTautString`: `(H2,5,6)(H,7,8)` from `[ngroups, (len, H, -, endpoints..)..]`.
+/// Replaces aromatic bonds by alternating single/double bonds. The molfile conversion has already fixed
+/// `chem_bonds_valence`, so an atom needs a double bond exactly when that exceeds its sigma bonds by one.
+/// `None` when there is nothing to do or no such assignment exists.
+fn kekulize(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
+    let arom = |a: &InpAtom| (0..a.valence as usize).filter(|&k| a.bond_type[k] == 4).count();
+    if !at.iter().any(|a| arom(a) > 0) {
+        return None;
+    }
+    let mut need = vec![false; at.len()];
+    for (i, a) in at.iter().enumerate() {
+        let n = arom(a);
+        if n == 0 {
+            continue;
+        }
+        let sigma: i32 = (0..a.valence as usize).map(|k| match a.bond_type[k] { 4 => 1, t => t as i32 }).sum();
+        match a.chem_bonds_valence as i32 - sigma {
+            0 => {}
+            1 => need[i] = true,
+            _ => return None,
+        }
+    }
+    // perfect matching of the atoms that need a double bond, by backtracking on the most constrained atom
+    fn solve(at: &[InpAtom], need: &mut [bool], pairs: &mut Vec<(usize, usize)>, budget: &mut u32) -> bool {
+        let options = |i: usize, need: &[bool]| -> Vec<usize> { (0..at[i].valence as usize).filter(|&k| at[i].bond_type[k] == 4).map(|k| at[i].neighbor[k] as usize).filter(|&j| need[j]).collect() };
+        let Some(i) = (0..at.len()).filter(|&i| need[i]).min_by_key(|&i| options(i, need).len()) else {
+            return true;
+        };
+        for j in options(i, need) {
+            if *budget == 0 {
+                return false;
+            }
+            *budget -= 1;
+            need[i] = false;
+            need[j] = false;
+            pairs.push((i, j));
+            if solve(at, need, pairs, budget) {
+                return true;
+            }
+            pairs.pop();
+            need[i] = true;
+            need[j] = true;
+        }
+        false
+    }
+    let mut pairs = Vec::new();
+    let mut budget = 10_000u32;
+    if !solve(at, &mut need, &mut pairs, &mut budget) {
+        return None;
+    }
+    let mut out = at.to_vec();
+    for (i, a) in out.iter_mut().enumerate() {
+        for k in 0..a.valence as usize {
+            if a.bond_type[k] == 4 {
+                let j = a.neighbor[k] as usize;
+                a.bond_type[k] = if pairs.contains(&(i, j)) || pairs.contains(&(j, i)) { 2 } else { 1 };
+            }
+        }
+    }
+    Some(out)
+}
+
 fn taut_string(tv: &[u16]) -> String {
     let mut out = String::new();
     let mut i = 1;
