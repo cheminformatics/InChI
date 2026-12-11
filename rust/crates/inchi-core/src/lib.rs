@@ -1658,6 +1658,11 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                 let mut keys: Vec<_> = bstereo.iter().map(|e| keyf(e)).collect();
                 keys.sort();
                 keys.dedup();
+                let mixed = |k: &(Option<u16>, Option<u16>)| { let mut p: Vec<i8> = bstereo.iter().filter(|e| keyf(e) == *k).map(|e| e.2).collect(); p.dedup(); p.len() > 1 };
+                if keys.iter().filter(|k| mixed(k)).count() > 1 {
+                    // two orbits swapped by the same symmetry: C chooses their numbering together, not per orbit
+                    { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO two-mixed-orbits {}", line!()); } return Err(Unsupported::Stereo) };
+                }
                 for k in keys {
                     let idxs: Vec<usize> = (0..bstereo.len()).filter(|&i| keyf(&bstereo[i]) == k).collect();
                     {
@@ -1805,6 +1810,97 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
             }
             // only double-bond stereo defined: C lists no `?` for undefined stereocentres
             let bond_only = stereo.is_empty() && !bstereo.is_empty();
+            // an atom between two equivalent acyclic branches: stereogenic when the branches' stereo differs or is unknown
+            // a defined centre in a polycycle whose two equivalent ring neighbours are centres of equal parity: C does not
+            // list it (bicyclo[2.2.2]/[1.1.1] cages); not ported
+            if st_symm.len() == m && (0..m).any(|x| stereo.iter().any(|e| e.0 == c.canon_rank[x]) && polycyclic_at(&cadj, x) && cadj[x].iter().enumerate().any(|(i, &u)| cadj[x].iter().skip(i + 1).any(|&w| {
+                let par = |y: usize| stereo.iter().find(|e| e.0 == c.canon_rank[y]).map(|e| e.1);
+                st_symm[u] == st_symm[w] && ring_through(&cadj, x, u, w) && par(u).is_some() && par(u) == par(w)
+            }))) {
+                { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO cage-like {}", line!()); } return Err(Unsupported::Stereo) };
+            }
+            if st_symm.len() == m && !(stereo.is_empty() && bstereo.is_empty()) {
+                let mut between: Vec<u16> = Vec::new();
+                for x in 0..m {
+                    let a = &atoms_in[idx[members[x]]];
+                    let sp2 = (0..a.valence as usize).any(|k| a.bond_type[k] == 2);
+                    let h = num_h[idx[members[x]]] as usize;
+                    if a.el_number != 6 || (!sp2 && (h > 1 || cadj[x].len() + h != 4)) || stereo.iter().any(|e| e.0 == c.canon_rank[x]) || undef_ranks.contains(&c.canon_rank[x]) {
+                        continue;
+                    }
+                    let mut pairs: Vec<(usize, usize)> = Vec::new();
+                    for (i, &u) in cadj[x].iter().enumerate() {
+                        pairs.extend(cadj[x].iter().skip(i + 1).filter(|&&w| st_symm[u] == st_symm[w] && !ring_through(&cadj, x, u, w)).map(|&w| (u, w)));
+                    }
+                    if pairs.len() != 1 {
+                        // ring version: an unlisted CH whose equivalent ring neighbours lie in a ring system holding stereo
+                        let ring_pairs: usize = cadj[x].iter().enumerate().map(|(i, &u)| cadj[x].iter().skip(i + 1).filter(|&&w| st_symm[u] == st_symm[w] && ring_through(&cadj, x, u, w)).count()).sum();
+                        let ring_eq = ring_pairs > 0;
+                        let listed: Vec<(u16, i8)> = (0..m).filter(|&y| y != x && ring_component(&cadj, y) == ring_component(&cadj, x)).filter_map(|y| {
+                            let r = c.canon_rank[y];
+                            stereo.iter().find(|e| e.0 == r).map(|e| (st_symm[y], e.1 as i8)).or_else(|| if undef_ranks.contains(&r) { Some((st_symm[y], 3)) } else { None })
+                        }).collect();
+                        // equal parities on equivalent atoms (C2-symmetric acetals) leave the atom non-stereogenic
+                        let differ = listed.iter().any(|e| e.1 == 3 || listed.iter().any(|f| f.0 == e.0 && f.1 != e.1));
+                        if ring_eq && !sp2 && h <= 1 && cadj[x].len() + h == 4 && (0..a.valence as usize).all(|k| a.bond_stereo[k] <= 0) && listed.len() >= 2 && ((h == 1 && differ) || (h == 0 && ring_pairs >= 2)) {
+                            { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO between-ring {}", line!()); } return Err(Unsupported::Stereo) };
+                        }
+                        continue;
+                    }
+                    // (stereo entries of a branch, whether it holds a possible centre without any)
+                    let branch = |start: usize| {
+                        let mut seen = vec![false; m];
+                        seen[x] = true;
+                        seen[start] = true;
+                        let mut todo = vec![start];
+                        let mut sig: Vec<(u16, u16, i8)> = Vec::new();
+                        let mut possible = false;
+                        while let Some(u) = todo.pop() {
+                            let r = c.canon_rank[u];
+                            if let Some(e) = stereo.iter().find(|e| e.0 == r) {
+                                sig.push((st_symm[u], 0, e.1 as i8));
+                            } else if undef_ranks.contains(&r) {
+                                sig.push((st_symm[u], 0, 3));
+                            } else {
+                                let b = &atoms_in[idx[members[u]]];
+                                let hu = num_h[idx[members[u]]] as usize;
+                                possible |= b.el_number == 6 && hu <= 1 && cadj[u].len() + hu == 4 && cadj[u].iter().enumerate().all(|(i, &p)| cadj[u].iter().skip(i + 1).all(|&q| st_symm[p] != st_symm[q]));
+                            }
+                            for e in bstereo.iter().filter(|e| e.0 == r) {
+                                sig.push((st_symm[u], 1, e.2));
+                            }
+                            for &w in &cadj[u] {
+                                if !seen[w] {
+                                    seen[w] = true;
+                                    todo.push(w);
+                                }
+                            }
+                        }
+                        sig.sort_unstable();
+                        (sig, possible)
+                    };
+                    let (p, q) = (branch(pairs[0].0), branch(pairs[0].1));
+                    let stereogenic = p.0 != q.0 || p.0.iter().any(|e| e.2 == 3) || p.1 || q.1;
+                    if !stereogenic {
+                        continue;
+                    }
+                    if sp2 {
+                        // the double bond at this atom becomes stereogenic: not ported
+                        if (0..a.valence as usize).any(|k| a.bond_type[k] == 2 && { let o = &atoms_in[a.neighbor[k] as usize]; o.valence > 1 || o.num_h > 0 }) {
+                            { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO between-bond {}", line!()); } return Err(Unsupported::Stereo) };
+                        }
+                    } else if (0..a.valence as usize).all(|k| a.bond_type[k] == 1 && a.bond_stereo[k] <= 0) {
+                        if p.1 || q.1 {
+                            { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO between-possible {}", line!()); } return Err(Unsupported::Stereo) };
+                        }
+                        between.push(c.canon_rank[x]);
+                    }
+                }
+                if !between.is_empty() {
+                    undefined_centre = true;
+                    undef_ranks.extend(between);
+                }
+            }
             if (undefined_centre || undef_uncertain) && !(stereo.is_empty() && bstereo.is_empty()) && !bond_only {
                 if undef_uncertain || undef_ranks.len() > 4 || stereo.len() > 20 {
                     if std::env::var("ST_DEBUG").is_ok() { eprintln!("UNDEF b={} unc={} nu={} ns={}", !bstereo.is_empty(), undef_uncertain, undef_ranks.len(), stereo.len()); }
