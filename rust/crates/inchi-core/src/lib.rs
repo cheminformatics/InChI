@@ -724,10 +724,11 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
         };
         let iso_code = |l: usize| -> u16 {
             // C orders equivalent atoms by (heavy-isotope shift, isotopic H): an atom with D/T but no shift counts as shift 0,
-            // non-isotopic atoms come last; within one shift the atom without isotopic H precedes
+            // non-isotopic atoms come last; an explicit label (even +0) sorts after a D/T-only atom (C's iso_atw_diff is
+            // 0 = unlabelled, shift + 1 for shift >= 0, shift otherwise); within one shift the atom without isotopic H precedes
             let (nt, nd) = iso_h[idx[members[l]]];
             let hc: u16 = if nt + nd == 0 { 0 } else { (nt * 4 + nd) as u16 };
-            let se: u16 = match shift_of(l) { Some(d) => (256 + d) as u16, None => if hc > 0 { 256 } else { 511 } };
+            let se: u16 = match shift_of(l) { Some(d) => (256 + d + i32::from(d >= 0)) as u16, None => if hc > 0 { 256 } else { 511 } };
             se * 16 + hc
         };
         let none_code: u16 = 511 * 16;
@@ -816,6 +817,7 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
         if st_symm.len() == m && tgroups.iter().any(|t| t.endpoints.iter().any(|&e| (0..m).any(|x| x != e && st_symm[x] == st_symm[e] && !is_ep[x]))) {
             return Err(Unsupported::Tautomer);
         }
+        let mut iso_new_centre = false;
         let iso_list: Vec<(u16, Option<i32>, u8, u8)> = if has_iso {
             // isotope-induced stereo (equivalent neighbours of a stereo-capable atom that differ isotopically) is not ported
             let iso_col: Vec<u32> = {
@@ -861,6 +863,8 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                 if capable && split && (marked || !dbl.is_empty()) {
                     return Err(Unsupported::Isotopes);
                 }
+                // an unmarked new centre is listed (`?`) in an isotopic `/t` layer only next to other stereo
+                iso_new_centre |= capable && split;
             }
             let mut v: Vec<(u16, Option<i32>, u8, u8)> = (0..m).filter(|&l| iso_code(l) != none_code).map(|l| { let (nt, nd) = iso_h[idx[members[l]]]; (c.canon_rank[l], shift_of(l), nt, nd) }).collect();
             v.sort_unstable();
@@ -1106,31 +1110,6 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     }
                     [dx, dy, dz]
                 };
-                let mut ovl = false;
-                {
-                    // two neighbours in (nearly) the same direction (e.g. an explicit H drawn on top of a bond)
-                    let ang: Vec<f64> = ks.iter().map(|&k| { let q = pos(k); q[1].atan2(q[0]) }).collect();
-                    for x in 0..vv {
-                        for y in x + 1..vv {
-                            let mut d = (ang[x] - ang[y]).abs();
-                            if d > std::f64::consts::PI {
-                                d = 2.0 * std::f64::consts::PI - d;
-                            }
-                            if d < 0.02 && flat_c {
-                                if st_symm.len() == m {
-                                    ovl = true; // C: ambiguous geometry, the parity is omitted (undefined)
-                                    break;
-                                }
-                                { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO overlap {}", line!()); } return Err(Unsupported::Stereo) };
-                            }
-                        }
-                    }
-                }
-                if ovl {
-                    undefined_centre = true;
-                    undef_ranks.push(c.canon_rank[li]);
-                    continue;
-                }
                 if std::env::var("NOC2D").is_err() && (vv == 3 || vv == 4) {
                     let raw = |k: usize| -> [f64; 3] {
                         let b = &atoms_in[a.neighbor[k] as usize];
@@ -1602,16 +1581,17 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                     let cross = |o: usize, from: &InpAtom| ax[0] * (atoms_in[o].y - from.y) - ax[1] * (atoms_in[o].x - from.x);
                     let (mut sa_, mut sb_) = (cross(ta, pa), cross(tb, pa));
                     // C (half_stereo_bond_parity) takes the cyclic order of an end's neighbours, not the side of the axis:
-                    // the two differ when both substituents are drawn on the same side
-                    let same_side = |sv: &Vec<usize>, t: usize, end: &InpAtom, partner: &InpAtom, side: f64| {
+                    // the two differ when both substituents (an explicit H included) are drawn on the same side
+                    let same_side = |t: usize, end: &InpAtom, partner_idx: usize, side: f64| {
+                        let partner = &atoms_in[partner_idx];
                         let base = (partner.y - end.y).atan2(partner.x - end.x);
                         let ccw = |o: usize| ((atoms_in[o].y - end.y).atan2(atoms_in[o].x - end.x) - base).rem_euclid(std::f64::consts::TAU);
-                        sv.iter().find(|&&o| o != t && cross(o, pa) * side > 1e-6).map(|&o| ccw(t) < ccw(o))
+                        (0..end.valence as usize).map(|q| end.neighbor[q] as usize).find(|&o| o != t && o != partner_idx && cross(o, pa) * side > 1e-6).map(|o| ccw(t) < ccw(o))
                     };
-                    if let Some(first) = same_side(&sa, ta, pa, pb, sa_) {
+                    if let Some(first) = same_side(ta, pa, ib, sa_) {
                         sa_ = if first { 1.0 } else { -1.0 };
                     }
-                    if let Some(first) = same_side(&sb, tb, pb, pa, sb_) {
+                    if let Some(first) = same_side(tb, pb, ia, sb_) {
                         sb_ = if first { -1.0 } else { 1.0 };
                     }
                     if atoms_in.iter().any(|x| x.z != 0.0) {
@@ -1831,6 +1811,9 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
                 }
                 stereo.sort_unstable();
             }
+        }
+        if (iso_new_centre && !(stereo.is_empty() && bstereo.is_empty())) || (has_iso && borb_mixed) {
+            return Err(Unsupported::Isotopes); // C appends an isotopic stereo layer: not ported
         }
         built.push(Component {
             iso: iso_list,

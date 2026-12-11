@@ -1,0 +1,13 @@
+C(C)(F)(Cl)Br
+C1CC(C)CCC1C
+C1CCC(C)C(C)C1
+CC(C)C(N)C(O)C
+CC(Cl)C(Cl)C
+CC(N)C(=O)O
+CC(O)C(C)Cl
+CC(O)C(O)C
+CC(O)CC(O)C
+CC=CC(C)O
+CC=CC=CC
+NC(C)C(O)C(C)Cl
+OC(C)C(C)C=CC

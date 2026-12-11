@@ -1,0 +1,14 @@
+C1=CC=CC=C1C(=O)O
+C1=CNC=N1
+CC(=N)N
+CC(=O)CC(=O)C
+CC(=O)N
+CC(=O)NC
+CC(=O)O
+CC(O)=CC(C)=O
+CC1=NC=CN1
+CCC(=O)O.CC(N)=O
+NC(=O)CCC(=O)O
+NC(N)=O
+OC(=O)C1=CC=CN=C1
+OC(=O)CC(O)=O

@@ -1,0 +1,10 @@
+C=CC[N+](C)(C)C
+CC(=O)[O-]
+CC(C)[O-].CC[NH3+]
+CCC[N+](C)(C)C.[Cl-]
+CC[N+](C)(C)CC
+CC[O-]
+C[N+](C)(C)C
+C[NH3+]
+C[S+](C)C
+[O-][N+](=O)C

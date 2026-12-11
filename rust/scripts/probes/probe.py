@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Differential probes: build molfiles from simple SMILES and compare C inchi-1 with inchi-simple.
 
-usage: probe.py [--mode flat|wedge|3d] [--seeds N] [--show-ref] smiles.txt...
+usage: probe.py [--mode flat|wedge|3d] [--iso heavy|dt] [--seeds N] [--show-ref] smiles.txt...
   flat   2D layout without wedges
   wedge  2D layout with seeded random wedges/hashes
   3d     seeded 3D embedding (real z coordinates, planar double bonds)
+--iso heavy puts 1-5 random isotope labels (M  ISO) on the atoms; --iso dt adds 1-3 explicit D/T atoms on
+carbons (sometimes with one heavy label). The seed drives both the labels and the layout.
 SMILES subset: organic atoms, [X+]/[X-], - = #, branches, ring digits (no aromatic lowercase)."""
 import argparse, math, os, random, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -112,9 +114,34 @@ def embed3d(atoms, bonds, rnd, iters=1500):
     return [tuple(v) for v in p]
 
 
-def molfile(smi, mode='flat', seed=0):
+MASSES = {'C': (11, 12, 13, 14), 'N': (14, 15), 'O': (16, 17, 18), 'S': (32, 33, 34, 36), 'Cl': (35, 37), 'Br': (79, 81)}
+
+
+def labels(atoms, bonds, kind, rnd):
+    """Return (atoms, bonds, {1-based atom: mass}) with random isotope labels / explicit D and T."""
+    cand = [i for i, (e, _) in enumerate(atoms) if e in MASSES]
+    iso = {}
+    if kind == 'heavy' and cand:
+        for i in rnd.sample(cand, rnd.randint(1, min(5, len(cand)))):
+            iso[i + 1] = rnd.choice(MASSES[atoms[i][0]])
+    elif kind == 'dt':
+        carbons = [i for i, (e, _) in enumerate(atoms) if e == 'C']
+        atoms, bonds = list(atoms), list(bonds)
+        for _ in range(rnd.randint(1, 3) if carbons else 0):
+            atoms.append((rnd.choice('DDT'), 0))
+            bonds.append((rnd.choice(carbons), len(atoms) - 1, 1))
+        if cand and rnd.random() < 0.4:
+            i = rnd.choice(cand)
+            iso[i + 1] = rnd.choice(MASSES[atoms[i][0]])
+    return atoms, bonds, iso
+
+
+def molfile(smi, mode='flat', seed=0, kind=None):
     atoms, bonds = parse(smi)
     rnd = random.Random(seed * 7919 + 13)
+    iso = {}
+    if kind:
+        atoms, bonds, iso = labels(atoms, bonds, kind, random.Random(f'{smi} {seed}'))
     stereo = [0] * len(bonds)
     if mode == '3d':
         pos = embed3d(atoms, bonds, rnd)
@@ -136,14 +163,18 @@ def molfile(smi, mode='flat', seed=0):
         out.append(f'{x:10.4f}{y:10.4f}{z:10.4f} {e:<3} 0{code:3d}  0  0  0  0')
     for (a, b, t), s in zip(bonds, stereo):
         out.append(f'{a + 1:3d}{b + 1:3d}{t:3d}{s:3d}')
+    items = sorted(iso.items())
+    for i in range(0, len(items), 8):
+        chunk = items[i:i + 8]
+        out.append(f'M  ISO{len(chunk):3d}' + ''.join(f'{a:4d}{m:4d}' for a, m in chunk))
     out += ['M  END', '']
     return '\n'.join(out)
 
 
 def run_one(job):
-    smi, mode, seed, tmp, k = job
+    smi, mode, seed, tmp, k, *kind = job
     f, o = os.path.join(tmp, f'{k}.mol'), os.path.join(tmp, f'{k}.out')
-    open(f, 'w').write(molfile(smi, mode, seed))
+    open(f, 'w').write(molfile(smi, mode, seed, *kind))
     subprocess.run([C_EXE, f, o, '-AuxNone'], capture_output=True)
     c = next((l.strip() for l in open(o) if l.startswith('InChI=')), None) if os.path.exists(o) else None
     r = subprocess.run([R_EXE, f], capture_output=True, text=True).stdout.split('\n')[0].strip()
@@ -155,6 +186,7 @@ def run_one(job):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mode', choices=('flat', 'wedge', '3d'), default='flat')
+    ap.add_argument('--iso', choices=('heavy', 'dt'))
     ap.add_argument('--seeds', type=int, default=1)
     ap.add_argument('--show-ref', action='store_true')
     ap.add_argument('--max-show', type=int, default=15)
@@ -162,14 +194,14 @@ def main():
     a = ap.parse_args()
     smis = [s for f in a.files for s in open(f).read().split()]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(8) as ex:
-        jobs = [(s, a.mode, d, tmp, f'{i}_{d}') for i, s in enumerate(smis) for d in range(a.seeds)]
+        jobs = [(s, a.mode, d, tmp, f'{i}_{d}', a.iso) for i, s in enumerate(smis) for d in range(a.seeds)]
         res = list(ex.map(run_one, jobs))
     count = {k: sum(r[0] == k for r in res) for k in ('OK', 'BAD', 'REF')}
     shown = 0
     for st, smi, seed, c, r in res:
         if (st == 'BAD' or (a.show_ref and st == 'REF')) and shown < a.max_show:
-            print(st, smi, 'seed', seed, '\n  C   ', c, '\n  Rust', r); shown += 1
-    print(a.mode, count)
+            print(st, smi, 'seed', seed, *(['iso', a.iso] if a.iso else []), '\n  C   ', c, '\n  Rust', r); shown += 1
+    print(a.mode, *([a.iso] if a.iso else []), count)
 
 
 if __name__ == '__main__':
