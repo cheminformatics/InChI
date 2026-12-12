@@ -919,6 +919,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         let mut either_bonds: Vec<(u16, u16)> = Vec::new();
         let mut either_bonds_other = false;
         let mut sym_ring_eq = false;
+        let mut flat_pseudo: Vec<(u16, u16, i8)> = Vec::new();
         let mut sym_ring_subst = false;
         let mut sym_ring_pseudo = false;
         let mut sym_end_atoms: Vec<(usize, usize)> = Vec::new();
@@ -1574,6 +1575,21 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                         if ((!distinct(&sa) && pendant(&sa, li, lj)) || (!distinct(&sb) && pendant(&sb, lj, li))) {
                             continue;
                         }
+                        // 4-substituted cyclohexylidene drawn without any wedge or 3D data: C keeps the bond and always prints `-`
+                        {
+                            let (rs, os, rl) = if pseudo_ring(&sa, li) { (&sa, &sb, li) } else { (&sb, &sa, lj) };
+                            let ol = if rl == li { lj } else { li };
+                            let _ = &rs;
+                            if (pseudo_ring(&sa, li) || pseudo_ring(&sb, lj)) && !(pseudo_ring(&sa, li) && pseudo_ring(&sb, lj)) && distinct(os) && ring_eq(if rl == li { &sa } else { &sb }, rl)
+                                && !tgroups.iter().any(|t| t.endpoints.contains(&li) || t.endpoints.contains(&lj) || (0..m).any(|x| t.endpoints.contains(&x) && ring_component(&cadj, x) == ring_component(&cadj, rl))) && st_symm.len() == m && stereo.is_empty() && ring_pend.is_empty()
+                                && atoms_in.iter().all(|y| y.z == 0.0 && y.charge == 0 && y.radical == 0 && (0..y.valence as usize).all(|q| y.bond_stereo[q] == 0))
+                                && !polycyclic_at(&cadj, li) && !polycyclic_at(&cadj, lj) && a.el_number == 6 && b.el_number == 6 && !cumulene(a) && !cumulene(b) && ol != rl
+                                && (0..m).filter(|&x| ring_component(&cadj, x) == ring_component(&cadj, rl)).all(|x| atoms_in[idx[members[x]]].el_number == 6) {
+                                let (r1, r2) = (c.canon_rank[li], c.canon_rank[lj]);
+                                flat_pseudo.push((r1.max(r2), r1.min(r2), 1));
+                                continue;
+                            }
+                        }
                         sym_ends += 1; // not stereogenic by constitution, unless other stereo breaks the tie
                         if subst_ring(&sa, li) || subst_ring(&sb, lj) { sym_ring_subst = true; }
                         sym_end_atoms.push((li, lj));
@@ -1707,6 +1723,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                     bstereo.push((r1.max(r2), r1.min(r2), par));
                 }
             }
+            bstereo.extend(flat_pseudo.iter().cloned());
             bstereo.sort_unstable();
             if borb_mixed && st_symm.len() == m {
                 // constitutionally equivalent double bonds with different drawn parities: C numbers the orbit so that the lowest ranks take
