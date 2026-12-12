@@ -1206,7 +1206,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                 }
             }
             let all_bal = orbit_par.len() == stereo.len() && orbit_par.iter().all(|x| orbit_par.iter().filter(|y| y.0 == x.0 && y.1 == 1).count() == orbit_par.iter().filter(|y| y.0 == x.0 && y.1 == 2).count());
-            if !all_bal && (mixed_orbits.len() > 1 || (!mixed_orbits.is_empty() && atoms_in.iter().any(|x| matches!(x.el_number, 15 | 16) && x.valence >= 4))) {
+            if !all_bal && (mixed_orbits.len() > 1 || (!mixed_orbits.is_empty() && atoms_in.iter().any(|x| matches!(x.el_number, 15 | 16) && x.valence >= 4 && (0..x.valence as usize).filter(|&q| { let o = &atoms_in[x.neighbor[q] as usize]; o.valence == 1 && matches!(o.el_number, 8 | 16) && o.iso_atw_diff == 0 }).count() < 2))) {
                 // several swapped orbits are numbered together; a hetero centre between equivalent arms may be pseudo-asymmetric: not ported
                 { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO mixed-orbit-more {}", line!()); } return Err(Unsupported::Stereo) };
             }
