@@ -34,6 +34,9 @@ pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
     let first = inchi_drawn(atoms_in, ignore_stereo);
     if matches!(first, Err(Unsupported::Charge | Unsupported::Tautomer)) {
+        if let Some(n) = fill_carbon_ions(atoms_in) {
+            return inchi_drawn(&n, ignore_stereo);
+        }
         if let Some(n) = neutralize_pairs(atoms_in) {
             return inchi_drawn(&n, ignore_stereo);
         }
@@ -2276,6 +2279,27 @@ fn is_sulfonamide_anion(atoms_in: &[InpAtom], a: &InpAtom) -> bool {
         s.el_number == 16 && s.charge == 0 && (0..s.valence as usize).filter(|&q| s.bond_type[q] == 2 && atoms_in[s.neighbor[q] as usize].el_number == 8).count() == 2
         }
     })
+}
+
+/// A lone C+ / C- pair (the only charges, no radicals): C drops both charges and lets the carbons take an implicit H each.
+fn fill_carbon_ions(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
+    let ch: Vec<usize> = (0..at.len()).filter(|&i| at[i].charge != 0).collect();
+    if ch.len() != 2 || at[ch[0]].charge + at[ch[1]].charge != 0 {
+        return None;
+    }
+    let mut out = at.to_vec();
+    for &i in &ch {
+        let a = &at[i];
+        if a.el_number != 6 || a.radical != 0 || a.num_h != 0 || a.chem_bonds_valence > 3 || (0..a.valence as usize).any(|k| a.bond_type[k] == 4 || atoms_in_h(at, a.neighbor[k] as usize) || (a.bond_type[k] == 2 && at[a.neighbor[k] as usize].valence >= 3)) {
+            return None;
+        }
+        out[i].charge = 0;
+    }
+    Some(out)
+}
+
+fn atoms_in_h(at: &[InpAtom], i: usize) -> bool {
+    at[i].el_number == 1
 }
 
 fn neutralize_pairs(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
