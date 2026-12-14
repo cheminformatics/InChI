@@ -222,7 +222,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             charged.iter().all(|&i| comp_charge(i) == 0)
         };
         // onium cation + free halide counter-ion, no proton donors anywhere: the halide becomes HX (`...;1H/q+1;/p-1`)
-        let hal: Vec<usize> = charged.iter().cloned().filter(|&i| { let a = &atoms_in[i]; a.valence == 0 && a.charge == -1 && matches!(a.el_number, 9 | 17 | 35 | 53) && a.num_h == 0 }).collect();
+        let hal: Vec<usize> = charged.iter().cloned().filter(|&i| { let a = &atoms_in[i]; (a.valence == 0 && a.charge == -1 && matches!(a.el_number, 9 | 17 | 35 | 53) && a.num_h == 0) || (a.charge == -1 && a.el_number == 8 && a.valence == 1 && a.num_h == 0 && acid_anion(i) && !near_opposite(i) && comp_charge_sum(atoms_in, i) == (-1, 1)) }).collect();
         let charged: Vec<usize> = if n_onium > 0 && !hal.is_empty() && n_onium + hal.len() == charged.len() && !betaine
             && !(0..atoms_in.len()).any(|x| {
                 // plain secondary/primary amide N-H (acyl + saturated carbons only): C moves its proton to the halide (zwitterion, not reproduced)
@@ -233,7 +233,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             })
         {
             for &h in &hal {
-                owned[h].num_h = 1;
+                owned[h].num_h += 1;
                 owned[h].charge = 0;
                 p_total -= 1;
             }
@@ -2265,6 +2265,27 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
 /// Ylide-like structures: when every charge belongs to a bonded +1/-1 pair, C's result is that of the neutral
 /// form with one more bond order in each pair (checked against C on 3,900 corpus records). N+/O- pairs, hydrogen
 /// and boron behave differently and are left alone. `None` when the rule does not apply.
+/// Sum of the charges in the connected component of `start`.
+fn comp_charge_sum(atoms_in: &[InpAtom], start: usize) -> (i32, usize) {
+    let mut seen = vec![false; atoms_in.len()];
+    let mut st = vec![start];
+    seen[start] = true;
+    let mut sum = 0i32;
+    let mut n = 0usize;
+    while let Some(u) = st.pop() {
+        sum += atoms_in[u].charge as i32;
+        n += (atoms_in[u].charge != 0) as usize;
+        for k in 0..atoms_in[u].valence as usize {
+            let w = atoms_in[u].neighbor[k] as usize;
+            if !seen[w] {
+                seen[w] = true;
+                st.push(w);
+            }
+        }
+    }
+    (sum, n)
+}
+
 fn is_sulfonyl(atoms_in: &[InpAtom], i: usize) -> bool {
     let s = &atoms_in[i];
     s.el_number == 16 && s.charge == 0 && (0..s.valence as usize).filter(|&q| s.bond_type[q] == 2 && atoms_in[s.neighbor[q] as usize].el_number == 8).count() == 2
