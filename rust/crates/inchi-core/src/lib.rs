@@ -499,7 +499,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                 } else {
                     a.charge == 1 && a.el_number == 7 && (a.num_h >= 1 || explicit_h) && !(a.num_h >= 1 && explicit_h)
                 };
-                if charged.len() == 1 && ((a.charge == 1 && matches!(a.el_number, 6 | 8 | 16 | 17 | 34 | 35 | 52 | 53)) || (a.charge == -1 && matches!(a.el_number, 5 | 6))) && (a.num_h == 0 || a.el_number == 5 || (a.el_number == 6 && a.charge == -1)) && !explicit_h && a.radical == 0 {
+                if charged.len() == 1 && ((a.charge == 1 && matches!(a.el_number, 6 | 8 | 16 | 17 | 34 | 35 | 52 | 53)) || (a.charge == -1 && matches!(a.el_number, 5 | 6))) && (a.num_h == 0 || a.el_number == 5 || a.el_number == 6) && !explicit_h && a.radical == 0 {
                     continue; // lone S+/O+ cation without H: keeps its charge (`/q+1`)
                 }
                 if charged.len() == 1 && a.charge == -1 && a.el_number == 8 && a.valence == 1 && a.num_h == 0 && a.radical == 0 && !near_opposite(i) && a.bond_type[0] == 1 && {
@@ -539,7 +539,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         // only a saturated onium centre without any negative charge around keeps its charge
         // unchanged (`/q` layer); everything else is neutralised/moved by normalization
         if a.charge != 0 && !nitro[ai] && !(a.valence == 0 && matches!(a.el_number, 3 | 11 | 19 | 37 | 55)) && !(hydroxylammonium(atoms_in, ai)) {
-            let lone_cation = ((a.charge == 1 && matches!(a.el_number, 6 | 8 | 16 | 17 | 34 | 35 | 52 | 53)) || (a.charge == -1 && matches!(a.el_number, 5 | 6))) && (a.num_h == 0 || a.el_number == 5 || (a.el_number == 6 && a.charge == -1)) && a.radical == 0 && atoms_in.iter().filter(|x| x.charge != 0 && !(x.valence == 0 && matches!(x.el_number, 3 | 11 | 19 | 37 | 55))).count() == 1;
+            let lone_cation = ((a.charge == 1 && matches!(a.el_number, 6 | 8 | 16 | 17 | 34 | 35 | 52 | 53)) || (a.charge == -1 && matches!(a.el_number, 5 | 6))) && (a.num_h == 0 || a.el_number == 5 || a.el_number == 6) && a.radical == 0 && atoms_in.iter().filter(|x| x.charge != 0 && !(x.valence == 0 && matches!(x.el_number, 3 | 11 | 19 | 37 | 55))).count() == 1;
             let lone_cation = lone_cation || (a.charge == -1 && a.el_number == 7 && a.num_h == 0 && a.radical == 0);
             let lone_cation = lone_cation || (a.charge == -1 && a.el_number == 8 && a.valence == 1 && a.num_h == 0 && a.radical == 0 && a.bond_type[0] == 1 && atoms_in.iter().filter(|x| x.charge != 0 && !(x.valence == 0 && matches!(x.el_number, 3 | 11 | 19 | 37 | 55))).count() == 1 && {
                 let c = &atoms_in[a.neighbor[0] as usize];
