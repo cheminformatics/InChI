@@ -238,12 +238,22 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         } else {
             charged
         };
+        // sulfonamide N-: S(=O)(=O)-N(-)-C, a stable anion that C keeps while it strips the proton of a distant ammonium
+        let sulfonamide_anion = |a: &InpAtom| is_sulfonamide_anion(atoms_in, a);
         // protonated N (N+-H) next to a non-coordinating anion (BF4-, PF6-): C removes the proton (`/q;-1/p+1`) and keeps the anion's charge
-        let fluoro_anion = |a: &InpAtom| a.charge == -1 && matches!(a.el_number, 5 | 15) && a.valence >= 4 && (0..a.valence as usize).all(|k| atoms_in[a.neighbor[k] as usize].el_number == 9);
-        let nh_cat = |a: &InpAtom| a.charge == 1 && a.el_number == 7 && a.num_h == 1 && !(0..a.valence as usize).any(|k| atoms_in[a.neighbor[k] as usize].el_number == 1);
+        let fluoro_anion = |a: &InpAtom| a.charge == -1 && matches!(a.el_number, 5 | 15) && a.valence >= 4 && (0..a.valence as usize).all(|k| atoms_in[a.neighbor[k] as usize].el_number == 9)
+            || sulfonamide_anion(a);
+        let nh_cat = |a: &InpAtom| a.charge == 1 && a.el_number == 7 && (a.num_h >= 1 || (0..a.valence as usize).any(|k| atoms_in[a.neighbor[k] as usize].el_number == 1)) && !(a.num_h >= 1 && (0..a.valence as usize).any(|k| atoms_in[a.neighbor[k] as usize].el_number == 1));
         let charged: Vec<usize> = if n_onium == 0 && !betaine && charged.iter().all(|&i| fluoro_anion(&atoms_in[i]) || nh_cat(&atoms_in[i])) && charged.iter().any(|&i| nh_cat(&atoms_in[i])) && charged.iter().any(|&i| fluoro_anion(&atoms_in[i])) {
             for &i in charged.iter().filter(|&&i| nh_cat(&atoms_in[i])) {
-                owned[i].num_h = 0;
+                if owned[i].num_h >= 1 {
+                    owned[i].num_h -= 1;
+                } else {
+                    let a = &atoms_in[i];
+                    let hk = (0..a.valence as usize).find(|&k| atoms_in[a.neighbor[k] as usize].el_number == 1).unwrap();
+                    dead_h[a.neighbor[hk] as usize] = true;
+                    owned[i].chem_bonds_valence -= 1;
+                }
                 owned[i].charge = 0;
                 p_total += 1;
             }
@@ -667,7 +677,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                     z: if nitro[idx[g]] { 0 } else { a.el_number },
                     num_h: num_h[idx[g]],
                     // a lone B-/C- anion (borate, carbanion) keeps its charge in `/q`; it takes no part in mobile-H groups
-                    charge: if nitro[idx[g]] || (a.charge == -1 && matches!(a.el_number, 5 | 6)) { 0 } else { a.charge },
+                    charge: if nitro[idx[g]] || (a.charge == -1 && matches!(a.el_number, 5 | 6)) || is_sulfonamide_anion(atoms_in, a) { 0 } else { a.charge },
                     radical: a.radical,
                     bonds: (0..a.valence as usize)
                         .filter(|&k| keep[a.neighbor[k] as usize])
@@ -2252,6 +2262,17 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
 /// Ylide-like structures: when every charge belongs to a bonded +1/-1 pair, C's result is that of the neutral
 /// form with one more bond order in each pair (checked against C on 3,900 corpus records). N+/O- pairs, hydrogen
 /// and boron behave differently and are left alone. `None` when the rule does not apply.
+fn is_sulfonamide_anion(atoms_in: &[InpAtom], a: &InpAtom) -> bool {
+    // the other substituent is a saturated carbon: an N- conjugated to C=N / C=O would join a mobile-H group
+    a.charge == -1 && a.el_number == 7 && a.valence == 2 && a.num_h == 0 && a.radical == 0 && (0..2).any(|k| {
+        let o = &atoms_in[a.neighbor[1 - k] as usize];
+        o.el_number == 6 && (0..o.valence as usize).all(|q| o.bond_type[q] == 1 || atoms_in[o.neighbor[q] as usize].el_number == 6) && {
+        let s = &atoms_in[a.neighbor[k] as usize];
+        s.el_number == 16 && s.charge == 0 && (0..s.valence as usize).filter(|&q| s.bond_type[q] == 2 && atoms_in[s.neighbor[q] as usize].el_number == 8).count() == 2
+        }
+    })
+}
+
 fn neutralize_pairs(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
     let hetero = |z: u8| matches!(z, 7 | 8 | 14 | 15 | 16 | 33 | 34 | 51 | 52);
     let mut out = at.to_vec();
