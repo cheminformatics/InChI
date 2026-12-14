@@ -155,7 +155,9 @@ pub fn find_groups(at: &[TAtom]) -> Result<Vec<TGroup>, NeedsBns> {
                 7 => (!no_acc && (x.bonds.iter().any(|&(w, _)| at[w].bonds.iter().any(|&(y, k)| k == 2 && matches!(at[y].z, 8 | 16))) || x.bonds.iter().any(|&(w, _)| at[w].z == 16))) || (x.num_h == 1 && x.bonds.iter().any(|&(w, _)| at[w].z == 7 || at[w].bonds.iter().any(|&(_, k)| k == 2)) && (x.bonds.iter().any(|&(w, _)| sp2_comp[w] != usize::MAX && sp2_comp[w] == sp2_comp[ai]))),
                 _ => false,
             })) || at.iter().all(|x| !(matches!(x.z, 7 | 8 | 16) && x.charge == 0 && x.num_h >= 1) || (x.z != 16 && x.bonds.iter().all(|&(w, _)| at[w].bonds.iter().all(|&(_, k)| k == 1)))));
-        if (a.charge != 0 && !betaine_ion && !quat && !onium_n) || a.bonds.iter().any(|b| b.1 > 3) {
+        // a lone halonium / chalcogenonium / carbenium cation (the only charge in the structure) stays `/q+1` and takes no part in groups
+        let lone_onium = a.charge == 1 && a.num_h == 0 && a.radical == 0 && matches!(a.z, 17 | 34 | 35 | 52 | 53) && at.iter().filter(|x| x.charge != 0).count() == 1;
+        if (a.charge != 0 && !betaine_ion && !quat && !onium_n && !lone_onium) || a.bonds.iter().any(|b| b.1 > 3) {
             return Err(NeedsBns(3));
         }
     }
