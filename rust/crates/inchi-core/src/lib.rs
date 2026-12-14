@@ -264,7 +264,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         if n_onium > 0 && n_onium != charged.len() && !betaine && !(charged.len() == 2 && n_onium == 1) {
             return Err(Unsupported::Charge);
         }
-        if n_onium == 0 && charged.len() > 1 && !charged.iter().all(|&i| { let a = &atoms_in[i]; a.charge == -1 || (0..a.valence as usize).all(|k| atoms_in[a.neighbor[k] as usize].el_number == 6 || atoms_in[a.neighbor[k] as usize].el_number == 1) || (a.el_number == 7 && a.charge == 1 && a.num_h >= 1 && charged.iter().all(|&j| atoms_in[j].charge == 1 || (atoms_in[j].valence == 0 && matches!(atoms_in[j].el_number, 9 | 17 | 35 | 53))) && charged.iter().any(|&j| atoms_in[j].charge == -1)) }) {
+        if n_onium == 0 && charged.len() > 1 && !charged.iter().all(|&i| { let a = &atoms_in[i]; a.charge == -1 || (0..a.valence as usize).all(|k| atoms_in[a.neighbor[k] as usize].el_number == 6 || atoms_in[a.neighbor[k] as usize].el_number == 1 || (a.el_number == 7 && a.num_h + (0..a.valence as usize).filter(|&q| atoms_in[a.neighbor[q] as usize].el_number == 1).count() as i8 >= 1 && is_sulfonyl(atoms_in, a.neighbor[k] as usize))) || (a.el_number == 7 && a.charge == 1 && a.num_h >= 1 && charged.iter().all(|&j| atoms_in[j].charge == 1 || (atoms_in[j].valence == 0 && matches!(atoms_in[j].el_number, 9 | 17 | 35 | 53))) && charged.iter().any(|&j| atoms_in[j].charge == -1)) }) {
             return Err(Unsupported::Charge); // several/mixed charges: C's behaviour not reproduced yet
         }
         let zw_enol = betaine && charged.len() == 2 && n_onium == 1 && !(0..atoms_in.len()).any(|i| atoms_in[i].el_number == 1)
@@ -2262,6 +2262,11 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
 /// Ylide-like structures: when every charge belongs to a bonded +1/-1 pair, C's result is that of the neutral
 /// form with one more bond order in each pair (checked against C on 3,900 corpus records). N+/O- pairs, hydrogen
 /// and boron behave differently and are left alone. `None` when the rule does not apply.
+fn is_sulfonyl(atoms_in: &[InpAtom], i: usize) -> bool {
+    let s = &atoms_in[i];
+    s.el_number == 16 && s.charge == 0 && (0..s.valence as usize).filter(|&q| s.bond_type[q] == 2 && atoms_in[s.neighbor[q] as usize].el_number == 8).count() == 2
+}
+
 fn is_sulfonamide_anion(atoms_in: &[InpAtom], a: &InpAtom) -> bool {
     // the other substituent is a saturated carbon: an N- conjugated to C=N / C=O would join a mobile-H group
     a.charge == -1 && a.el_number == 7 && a.valence == 2 && a.num_h == 0 && a.radical == 0 && (0..2).any(|k| {
