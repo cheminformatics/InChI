@@ -2256,15 +2256,18 @@ fn neutralize_pairs(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
     let hetero = |z: u8| matches!(z, 7 | 8 | 14 | 15 | 16 | 33 | 34 | 51 | 52);
     let mut out = at.to_vec();
     let mut paired = false;
+    // bonded +1/-1 pairs: the bond order grows
     for i in 0..at.len() {
         let a = &at[i];
         if a.charge != 1 {
             continue;
         }
-        let k = (0..a.valence as usize).find(|&k| {
+        let Some(k) = (0..a.valence as usize).find(|&k| {
             let b = &out[a.neighbor[k] as usize];
             b.charge == -1 && (hetero(b.el_number) || b.el_number == 6) && matches!(a.bond_type[k], 1 | 2)
-        })?;
+        }) else {
+            continue;
+        };
         if !hetero(a.el_number) || a.radical != 0 {
             return None;
         }
@@ -2275,6 +2278,69 @@ fn neutralize_pairs(at: &[InpAtom]) -> Option<Vec<InpAtom>> {
             out[x].chem_bonds_valence += 1;
             out[x].charge = 0;
         }
+        paired = true;
+    }
+    // remaining pairs joined by an alternating path (double bond at the cation, single bond at the anion): flip the path
+    fn walk(out: &[InpAtom], cur: usize, want: u8, seen: &mut Vec<bool>, path: &mut Vec<(usize, usize)>) -> bool {
+        let a = &out[cur];
+        for k in 0..a.valence as usize {
+            let t = a.bond_type[k];
+            let w = a.neighbor[k] as usize;
+            if t != want || seen[w] {
+                continue;
+            }
+            if t == 1 && out[w].charge == -1 && out[w].radical == 0 && matches!(out[w].el_number, 6 | 7 | 8 | 14 | 15 | 16 | 33 | 34 | 51 | 52) {
+                path.push((cur, k));
+                return true;
+            }
+            seen[w] = true;
+            path.push((cur, k));
+            if walk(out, w, 3 - want, seen, path) {
+                return true;
+            }
+            path.pop();
+            seen[w] = false;
+        }
+        false
+    }
+    let mut n_path = 0;
+    for i in 0..at.len() {
+        if out[i].charge != 1 {
+            continue;
+        }
+        // only a bare N+ (no H to move instead, no N-O bond) and a single path: C's other choices (proton moves) are not reproduced
+        n_path += 1;
+        let a = &out[i];
+        if n_path > 1 || !matches!(a.el_number, 7 | 8) || a.radical != 0 || a.num_h != 0 || (a.el_number == 7 && (0..a.valence as usize).any(|k| matches!(out[a.neighbor[k] as usize].el_number, 8 | 16 | 1))) {
+            return None;
+        }
+        let mut seen = vec![false; out.len()];
+        seen[i] = true;
+        let mut path = Vec::new();
+        if !walk(&out, i, 2, &mut seen, &mut path) {
+            return None;
+        }
+        if out[i].el_number == 8 && path.len() > 2 {
+            return None;
+        }
+        let end = {
+            let (c, k) = *path.last().unwrap();
+            out[c].neighbor[k] as usize
+        };
+        if std::env::var_os("NP_DEBUG").is_some() {
+            eprintln!("NP len={} z={} x={}", path.len(), out[i].el_number, out[end].el_number);
+        }
+        for &(c, k) in &path {
+            let w = out[c].neighbor[k] as usize;
+            let back = (0..out[w].valence as usize).find(|&q| out[w].neighbor[q] as usize == c)?;
+            let nt = 3 - out[c].bond_type[k];
+            out[c].bond_type[k] = nt;
+            out[w].bond_type[back] = nt;
+        }
+        out[i].charge = 0;
+        out[i].chem_bonds_valence -= 1;
+        out[end].charge = 0;
+        out[end].chem_bonds_valence += 1;
         paired = true;
     }
     (paired && out.iter().all(|a| a.charge == 0 && a.radical == 0)).then_some(out)
