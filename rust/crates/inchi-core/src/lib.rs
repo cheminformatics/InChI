@@ -589,6 +589,8 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
     let mut keep = vec![true; n0];
     let mut num_h: Vec<i32> = atoms_in.iter().map(|a| a.num_h as i32).collect();
     let mut iso_h: Vec<(u8, u8)> = vec![(0, 0); n0];
+    let mut het_h: Vec<(u8, u8)> = vec![(0, 0); n0];
+    let mut het_any = false;
     for i in 0..n0 {
         if is_h(i) {
             if atoms_in[i].valence != 1 || is_h(atoms_in[i].neighbor[0] as usize) {
@@ -597,10 +599,14 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             keep[i] = false;
             if atoms_in[i].iso_atw_diff != 0 {
                 let nb = atoms_in[i].neighbor[0] as usize;
-                if dead_h[i] || atoms_in[nb].el_number != 6 || atoms_in[i].charge != 0 {
+                if dead_h[i] || !matches!(atoms_in[nb].el_number, 6 | 7 | 8 | 16) || atoms_in[i].charge != 0 {
                     return Err(Unsupported::Isotopes);
                 }
-                if atoms_in[i].iso_atw_diff == 2 { iso_h[nb].1 += 1; } else { iso_h[nb].0 += 1; }
+                if atoms_in[nb].el_number != 6 {
+                    // isotopic H on a heteroatom: only as part of a mobile-H group (checked per component)
+                    het_any = true;
+                    if atoms_in[i].iso_atw_diff == 2 { het_h[nb].1 += 1; } else { het_h[nb].0 += 1; }
+                } else if atoms_in[i].iso_atw_diff == 2 { iso_h[nb].1 += 1; } else { iso_h[nb].0 += 1; }
             }
             if !dead_h[i] {
                 num_h[atoms_in[i].neighbor[0] as usize] += 1;
@@ -651,6 +657,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         comps.push(members);
     }
     let sym = |k: usize| String::from_utf8_lossy(&atoms_in[idx[k]].elname).into_owned();
+    let mut het_tot: (u32, u32) = (0, 0);
     let mut built: Vec<Component> = Vec::new();
     for members in &comps {
         let m = members.len();
@@ -766,6 +773,13 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         let has_iso = (0..m).any(|l| iso_code(l) != none_code);
         if has_iso && !tgroups.is_empty() && (0..m).any(|l| { let (a, b) = iso_h[idx[members[l]]]; a + b > 0 }) {
             return Err(Unsupported::Isotopes);
+        }
+        for l in 0..m {
+            let (a, b) = het_h[idx[members[l]]];
+            if a + b > 0 {
+                if !tgroups.iter().any(|g| g.endpoints.contains(&l)) { return Err(Unsupported::Isotopes); }
+                het_tot.0 += a as u32; het_tot.1 += b as u32;
+            }
         }
         let numi: Vec<u16> = if has_iso { (0..m).map(iso_code).collect() } else { Vec::new() };
         let (c, tvec) = if tgroups.is_empty() {
@@ -2178,6 +2192,11 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         iso_sfx.push_str("/i");
         iso_sfx.push_str(&txt.join(";"));
         let _ = ();
+    }
+    if het_any {
+        iso_sfx.push_str(if iso_out { "/h" } else { "/i/h" });
+        if het_tot.0 > 0 { iso_sfx.push('T'); if het_tot.0 > 1 { iso_sfx.push_str(&het_tot.0.to_string()); } }
+        if het_tot.1 > 0 { iso_sfx.push('D'); if het_tot.1 > 1 { iso_sfx.push_str(&het_tot.1.to_string()); } }
     }
     // tetrahedral stereo (single stereo component only)
     let sc: Vec<usize> = (0..built.len()).filter(|&i| !built[i].stereo.is_empty() || !built[i].bstereo.is_empty()).collect();
