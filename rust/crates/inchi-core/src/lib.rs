@@ -591,6 +591,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
     let mut iso_h: Vec<(u8, u8)> = vec![(0, 0); n0];
     let mut het_h: Vec<(u8, u8)> = vec![(0, 0); n0];
     let mut het_any = false;
+    let mut het_nc: Vec<bool> = vec![false; n0];
     for i in 0..n0 {
         if is_h(i) {
             if atoms_in[i].valence != 1 || is_h(atoms_in[i].neighbor[0] as usize) {
@@ -602,7 +603,16 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                 if dead_h[i] || !matches!(atoms_in[nb].el_number, 6 | 7 | 8 | 16) || atoms_in[i].charge != 0 {
                     return Err(Unsupported::Isotopes);
                 }
-                if atoms_in[nb].el_number != 6 {
+                // an alcohol O (single bond to a carbon without multiple bonds) keeps its isotopic H on the atom like a carbon
+                let alcohol = atoms_in[nb].el_number == 8 && atoms_in[nb].valence == 2 && (0..2).any(|k| {
+                    let c = atoms_in[nb].neighbor[k] as usize;
+                    c != i && atoms_in[c].el_number == 6 && (0..atoms_in[c].valence as usize).all(|q| atoms_in[c].bond_type[q] == 1)
+                });
+                if atoms_in[nb].el_number != 6 && !alcohol {
+                    // an isotopic H on a heteroatom that also has a non-carbon heavy neighbour (N-OH, B-OH, O-O, ...): C's rule not derived
+                    if (0..atoms_in[nb].valence as usize).any(|k| !matches!(atoms_in[atoms_in[nb].neighbor[k] as usize].el_number, 1 | 6)) {
+                        het_nc[nb] = true;
+                    }
                     // isotopic H on a heteroatom: only as part of a mobile-H group (checked per component)
                     het_any = true;
                     if atoms_in[i].iso_atw_diff == 2 { het_h[nb].1 += 1; } else { het_h[nb].0 += 1; }
@@ -777,7 +787,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         for l in 0..m {
             let (a, b) = het_h[idx[members[l]]];
             if a + b > 0 {
-                if !tgroups.iter().any(|g| g.endpoints.contains(&l)) { return Err(Unsupported::Isotopes); }
+                if het_nc[idx[members[l]]] && !tgroups.iter().any(|g| g.endpoints.contains(&l)) { return Err(Unsupported::Isotopes); }
                 het_tot.0 += a as u32; het_tot.1 += b as u32;
             }
         }
