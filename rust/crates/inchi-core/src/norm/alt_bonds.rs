@@ -63,7 +63,7 @@ pub fn adjust_flow(bns: &mut Bns, atoms: &mut [Atom]) {
 
 /// `SetAtomBondType` in the test mode (`BNS_EF_ALTR_BONDS`): the bond can have the orders `flow1 + 1` and
 /// `flow2 + 1`; merge that into its type and mark.
-fn merged_bond_type(old: u8, mut flow1: i32, mut flow2: i32, no_stereo: bool) -> u8 {
+pub(super) fn merged_bond_type(old: u8, mut flow1: i32, mut flow2: i32, no_stereo: bool) -> u8 {
     if flow1 == flow2 {
         return old;
     }
@@ -251,6 +251,9 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) {
                                 continue;
                             }
                             let (v1, v2) = (edge.neighbor1, edge.other(edge.neighbor1));
+                            if v1 >= atoms.len() || v2 >= atoms.len() {
+                                continue;
+                            }
                             let [k1, k2] = edge.neigh_ord;
                             let t = merged_bond_type(atoms[v1].bond_type[k1], edge.flow0, new_flow, no_stereo);
                             atoms[v1].bond_type[k1] = t;
