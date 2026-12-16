@@ -3,7 +3,9 @@
 //! The data layout follows `inp_ATOM` so that the C code can be translated function by function.
 
 pub mod atom_type;
+pub mod alt_bonds;
 pub mod bns;
+pub mod forbidden;
 pub mod search;
 
 /// The `inp_ATOM` fields the normaliser reads or writes.
@@ -48,8 +50,15 @@ pub struct NormInfo {
     pub groups: Vec<TGroup>,
 }
 
-/// `mark_alt_bonds_and_taut_groups`, tautomeric pass. Ported so far: `mark_at_type`.
+/// `mark_alt_bonds_and_taut_groups`, tautomeric pass. Ported so far: atom types, the network, forbidden bonds,
+/// the initial flow adjustment and the alternating-bond test. Missing: protons/charges, charge and tautomer groups,
+/// the ring-system pass that makes alternating bonds non-stereogenic.
 pub fn normalize(atoms: &mut [Atom]) -> NormInfo {
     atom_type::mark_at_type(atoms);
+    let (mut net, _) = bns::init(atoms);
+    forbidden::set_forbidden_edges(&mut net, atoms);
+    alt_bonds::adjust_flow(&mut net, atoms);
+    alt_bonds::test_and_mark(&mut net, atoms);
+    alt_bonds::remove_marks(atoms);
     NormInfo::default()
 }

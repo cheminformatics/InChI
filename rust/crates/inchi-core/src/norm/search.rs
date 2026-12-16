@@ -308,7 +308,7 @@ pub fn search(bns: &mut Bns, change_flow: u32) -> i32 {
     s.run(change_flow)
 }
 
-/// `RunBalancedNetworkSearch`, repeated until no augmenting path is left; returns the total flow added.
+/// `RunBalancedNetworkSearch`, repeated until no augmenting path is left; returns the total flow added (`tot_st_flow` is left to the caller).
 pub fn run(bns: &mut Bns) -> i32 {
     let mut total = 0;
     loop {
@@ -317,7 +317,6 @@ pub fn run(bns: &mut Bns) -> i32 {
             return total;
         }
         total += delta;
-        bns.tot_st_flow += 2 * delta;
     }
 }
 
