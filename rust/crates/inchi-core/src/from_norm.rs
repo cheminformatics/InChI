@@ -62,31 +62,14 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, U
         .filter(|(g, eps)| !eps.is_empty() && g.mobile > g.negative)
         .collect();
     let endpoint: Vec<bool> = atoms.iter().map(|a| groups.iter().any(|(g, _)| g.id == a.endpoint)).collect();
-    let numh: Vec<u16> = (0..m)
+    // the labelling of the bare skeleton; H and mobile groups then choose among its equivalents
+    let bare = canon::canonicalize(&cadj, &inv, &vec![canon::EMPTY_H_NUMBER; m]).map_err(|_| Unsupported::TooSymmetric)?;
+    let fixed: Vec<u16> = (0..m)
         .map(|i| if atoms[i].num_h > 0 && !endpoint[i] { canon::BASE_H_NUMBER + atoms[i].num_h as u16 } else { canon::EMPTY_H_NUMBER })
         .collect();
-    let hydrogens = |g: &norm::TGroup| g.mobile - g.negative;
-    let (c, tvec) = if groups.is_empty() {
-        (canon::canonicalize(&cadj, &inv, &numh).map_err(|_| Unsupported::TooSymmetric)?, Vec::new())
-    } else {
-        let list: Vec<(Vec<usize>, u16)> = groups.iter().map(|(g, eps)| (eps.clone(), hydrogens(g))).collect();
-        let (c, order) = canon::canonicalize_taut(&cadj, &inv, &numh, &list).map_err(|_| Unsupported::TooSymmetric)?;
-        let mut keyed: Vec<(Vec<u16>, u16, u16)> = order
-            .iter()
-            .map(|&g| {
-                let mut ranks: Vec<u16> = groups[g].1.iter().map(|&x| c.canon_rank[x]).collect();
-                ranks.sort_unstable();
-                (ranks, hydrogens(groups[g].0), groups[g].0.negative)
-            })
-            .collect();
-        keyed.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
-        let mut tvec = vec![keyed.len() as u16];
-        for (ranks, h, negative) in keyed {
-            tvec.extend([2 + ranks.len() as u16, h, negative]);
-            tvec.extend(ranks);
-        }
-        (c, tvec)
-    };
+    let member: Vec<usize> = atoms.iter().map(|a| groups.iter().position(|(g, _)| g.id == a.endpoint).unwrap_or(usize::MAX)).collect();
+    let shape: Vec<(u16, u16)> = groups.iter().map(|(g, _)| (g.mobile - g.negative, g.negative)).collect();
+    let (rank, order, h, tvec) = lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape)?;
     let total_h: i32 = atoms.iter().map(|a| a.num_h as i32).sum();
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for a in atoms {
@@ -94,14 +77,6 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, U
     }
     if total_h > 0 {
         *counts.entry("H".into()).or_default() += total_h as u32;
-    }
-    // the atom part of the connection table
-    let mut end = 0;
-    for r in 1..=m {
-        end += 1;
-        while end < c.ct.len() && (c.ct[end] as usize) < r + 1 {
-            end += 1;
-        }
     }
     Ok(Component {
         iso: Vec::new(),
@@ -111,11 +86,83 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, U
         stereo: Vec::new(),
         formula: layers::hill_formula(&counts),
         natoms: m,
-        nat: c.order.iter().take(m).map(|&a| atoms[a].el_number).collect(),
-        ct: c.ct[..end].to_vec(),
+        nat: order.iter().map(|&a| atoms[a].el_number).collect(),
+        ct: connection_table(&cadj, &rank, &order),
         tvec,
-        h: c.order.iter().take(m).map(|&a| if endpoint[a] { 0 } else { atoms[a].num_h as i32 }).collect(),
+        h,
         h_total: total_h,
         charge: atoms.iter().map(|a| a.charge as i32).sum(),
     })
+}
+
+/// Each atom in canonical order followed by its neighbours of lower rank.
+fn connection_table(adj: &[Vec<usize>], rank: &[u16], order: &[usize]) -> Vec<u16> {
+    let mut ct = Vec::new();
+    for &a in order {
+        ct.push(rank[a]);
+        let start = ct.len();
+        ct.extend(adj[a].iter().map(|&b| rank[b]).filter(|&r| r < rank[a]));
+        ct[start..].sort_unstable();
+    }
+    ct
+}
+
+/// Of the labellings equivalent to `bare`, the one with the lowest H layer and then the lowest mobile groups.
+/// `member`: the group of each atom (`usize::MAX` for none), `shape`: (mobile H, negative charges) of the groups.
+#[allow(clippy::type_complexity)]
+fn lowest_labelling(
+    adj: &[Vec<usize>],
+    inv: &[Vec<u32>],
+    bare: &canon::Canon,
+    fixed: &[u16],
+    member: &[usize],
+    shape: &[(u16, u16)],
+) -> Result<(Vec<u16>, Vec<usize>, Vec<i32>, Vec<u16>), Unsupported> {
+    const LIMIT: usize = 20_000;
+    let m = adj.len();
+    let generators = canon::symmetries(adj, inv).map_err(|_| Unsupported::TooSymmetric)?;
+    // a state is the assignment of (fixed H, group) to the atoms of the labelled skeleton
+    let start: Vec<(u16, usize)> = bare.order.iter().take(m).map(|&a| (fixed[a], member[a])).collect();
+    // the generators in canonical numbers
+    let moves: Vec<Vec<usize>> = generators.iter().map(|g| bare.order.iter().take(m).map(|&a| bare.canon_rank[g[a]] as usize - 1).collect()).collect();
+    let key = |state: &[(u16, usize)]| {
+        let mut groups: Vec<(usize, Vec<u16>, (u16, u16))> = (0..shape.len())
+            .map(|g| {
+                let ends: Vec<u16> = (0..m).filter(|&r| state[r].1 == g).map(|r| r as u16 + 1).collect();
+                (ends.len(), ends, shape[g])
+            })
+            .collect();
+        // C's order comes out of its refinement search; ascending endpoint lists reproduce it in all but rare cases
+        groups.sort_unstable();
+        (state.iter().map(|s| s.0).collect::<Vec<u16>>(), groups)
+    };
+    let mut seen = std::collections::HashSet::from([start.clone()]);
+    let mut todo = vec![start];
+    let mut best = key(&todo[0]);
+    while let Some(state) = todo.pop() {
+        for g in &moves {
+            let next: Vec<(u16, usize)> = g.iter().map(|&r| state[r]).collect();
+            if !seen.contains(&next) {
+                if seen.len() >= LIMIT {
+                    return Err(Unsupported::TooSymmetric);
+                }
+                let k = key(&next);
+                if k < best {
+                    best = k;
+                }
+                seen.insert(next.clone());
+                todo.push(next);
+            }
+        }
+    }
+    let mut tvec = Vec::new();
+    if !best.1.is_empty() {
+        tvec.push(best.1.len() as u16);
+        for (len, ends, (h, negative)) in &best.1 {
+            tvec.extend([2 + *len as u16, *h, *negative]);
+            tvec.extend(ends);
+        }
+    }
+    let h = best.0.iter().map(|&code| if code == canon::EMPTY_H_NUMBER { 0 } else { (code - canon::BASE_H_NUMBER) as i32 }).collect();
+    Ok((bare.canon_rank.clone(), bare.order.iter().take(m).copied().collect(), h, tvec))
 }

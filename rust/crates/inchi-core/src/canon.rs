@@ -447,6 +447,27 @@ fn automorphism_generators(adj: &[Vec<usize>], rank0: &[u16], order0: &[usize]) 
     Ok(ctx.gens)
 }
 
+/// Generators of the automorphism group of the graph coloured with `inv`.
+pub(crate) fn symmetries(adj: &[Vec<usize>], inv: &[Vec<u32>]) -> Result<Vec<Vec<usize>>, TooComplex> {
+    let n = adj.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| inv[a].cmp(&inv[b]).then(a.cmp(&b)));
+    let mut rank = vec![0u16; n];
+    let mut i = n;
+    while i > 0 {
+        let mut s = i - 1;
+        while s > 0 && inv[order[s - 1]] == inv[order[i - 1]] {
+            s -= 1;
+        }
+        for &a in &order[s..i] {
+            rank[a] = i as u16;
+        }
+        i = s;
+    }
+    refine(adj, &mut rank, &mut order);
+    automorphism_generators(adj, &rank, &order)
+}
+
 /// Canonical numbering of a connected graph.
 /// `inv` are the initial atom invariants (compared lexicographically, ascending);
 /// `numh` is the per-atom value of the H layer (`EMPTY_H_NUMBER` or `BASE_H_NUMBER + num_H`).
