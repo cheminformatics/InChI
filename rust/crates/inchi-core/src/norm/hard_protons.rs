@@ -168,6 +168,12 @@ impl Moves<'_> {
         for e in &mut net.edge {
             e.pass = 0;
         }
+        // radicals stay where they are: their free valences cannot end the path
+        let radicals: Vec<(usize, i32)> = net.vert.iter_mut().enumerate().filter_map(|(v, x)| {
+            let free = x.st_edge.cap - x.st_edge.flow;
+            x.st_edge.cap -= free.max(0);
+            (free > 0).then_some((v, free))
+        }).collect();
         let old_cap = net.vert[single].st_edge.cap;
         let mut dots = net.add_vertex(double, 1);
         dots += net.add_st_cap(single, double, false);
@@ -186,6 +192,9 @@ impl Moves<'_> {
         net.vert.pop();
         if net.vert[single].st_edge.flow <= old_cap {
             net.vert[single].st_edge.cap = old_cap;
+        }
+        for (v, free) in radicals {
+            net.vert[v].st_edge.cap += free;
         }
         self.apply(&mut net);
         for e in &mut net.edge {
