@@ -31,7 +31,7 @@ const KNOWN_ACIDIC: u16 = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::AT
 
 /// `bIsAtomTypeHard`
 pub(super) fn is_type(atoms: &[Atom], i: usize, types: u16, mask: u32) -> bool {
-    get_atom_charge_type(atoms, i, None, 0) & types != 0 && classify(atoms, i).mask.is_some_and(|m| m & mask != 0)
+    get_atom_charge_type(atoms, i, None, 0) & types != 0 && classify(atoms, i, true).mask.is_some_and(|m| m & mask != 0)
 }
 
 pub(super) const POS: (u16, u32) = (TYP_N, MSK_NP);
@@ -125,6 +125,7 @@ fn remove_groups(net: &mut Bns, vertices: usize, edges: usize) {
         let v = &mut net.vert[atom];
         v.st_edge.cap -= flow;
         v.st_edge.flow -= flow;
+        (v.st_edge.cap0, v.st_edge.flow0) = (v.st_edge.cap, v.st_edge.flow);
         v.iedge.pop();
     }
     net.edge.truncate(edges);
@@ -132,11 +133,10 @@ fn remove_groups(net: &mut Bns, vertices: usize, edges: usize) {
     for v in &mut net.vert {
         v.typ &= !VERT_ACID;
     }
-    set_current_as_initial(net);
 }
 
 /// `SetInitCapFlowToCurrent`
-fn set_current_as_initial(net: &mut Bns) {
+pub(super) fn set_current_as_initial(net: &mut Bns) {
     for v in &mut net.vert {
         (v.st_edge.flow0, v.st_edge.cap0) = (v.st_edge.flow, v.st_edge.cap);
     }
@@ -201,6 +201,7 @@ impl Moves<'_> {
         // change of (H, charge) per atom
         let mut change = vec![None::<(i32, i32)>; n];
         let mut valence = vec![0; n];
+        let mut charge_edge_used = vec![false; n];
         let mut bonds = Vec::new();
         for (e, old) in self.net.edge.iter().enumerate() {
             let new = &net.edge[e];
@@ -217,6 +218,7 @@ impl Moves<'_> {
                     c.0 += delta;
                 } else {
                     c.1 -= delta;
+                    charge_edge_used[v1] = true;
                 }
             }
         }
@@ -258,7 +260,7 @@ impl Moves<'_> {
         }
         // `EliminatePlusMinusChargeAmbiguity`: (+)--N==(-) is the same as (+)==N--(-)
         for i in 0..n {
-            if change[i].is_none_or(|c| c.1 == 0) {
+            if !charge_edge_used[i] {
                 continue;
             }
             let find = |negative: bool| {

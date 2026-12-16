@@ -99,7 +99,7 @@ pub fn remove_protons_and_charges(net: &mut Bns, atoms: &mut [Atom], totals: &mu
     let mut cancelled = 0;
     if totals[tot::NP_PLUS] != 0 {
         let (moved, n) = hard_protons::run(Kind::RemoveNp, net, atoms, totals, info);
-        cancelled += n;
+        cancelled = n;
         if moved > 0 {
             info.flags |= NP_HARD_REMOVED;
         }
@@ -112,7 +112,7 @@ pub fn remove_protons_and_charges(net: &mut Bns, atoms: &mut [Atom], totals: &mu
         let left = totals[tot::TOT_CHARGE];
         if left > 0 {
             let (moved, n) = hard_protons::run(Kind::RemoveAcidic(left), net, atoms, totals, info);
-            cancelled += n;
+            cancelled = n;
             if moved > 0 {
                 remove_acidic(atoms, totals, info, moved);
                 info.flags |= AC_HARD_REMOVED;
@@ -125,15 +125,19 @@ pub fn remove_protons_and_charges(net: &mut Bns, atoms: &mut [Atom], totals: &mu
         let left = -totals[tot::TOT_CHARGE];
         if left > 0 {
             let (moved, n) = hard_protons::run(Kind::AddAcidic(left), net, atoms, totals, info);
-            cancelled += n;
+            cancelled = n;
             if moved > 0 {
                 add_acidic(atoms, totals, info, moved);
                 info.flags |= AC_HARD_ADDED;
             }
         }
     }
+    // as in C, only the count of the last hard move is looked at
     if cancelled > 0 {
         info.flags |= CHARGE_CANCEL;
+    }
+    if info.flags != 0 {
+        hard_protons::set_current_as_initial(net);
     }
 }
 
