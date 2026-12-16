@@ -6,6 +6,7 @@ pub mod atom_type;
 pub mod alt_bonds;
 pub mod bns;
 pub mod charge_groups;
+pub mod disconnect;
 pub mod dump;
 pub mod forbidden;
 pub mod hard_protons;

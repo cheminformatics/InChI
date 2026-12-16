@@ -1,9 +1,10 @@
-//! The preparation of one structure for the normaliser, as far as ported: `fix_odd_things`, splitting into components
+//! The preparation of one structure for the normaliser, as far as ported: `fix_odd_things`, salt and metal
+//! disconnection, `remove_ion_pairs`, splitting into components
 //! (`MarkDisconnectedComponents`, `ExtractConnectedComponent`), folding terminal H into their neighbours
 //! (`remove_terminal_HDT`, `add_DT_to_num_H`) and `MarkRingSystemsInp`.
-//! Missing: salt and metal disconnection (and `remove_ion_pairs` after it), `post_fix_odd_things`.
+//! (`post_fix_odd_things` does nothing in the released build.)
 
-use super::{odd, Atom};
+use super::{disconnect, odd, Atom};
 use inchi_mol::InpAtom;
 
 fn convert(a: &InpAtom) -> Atom {
@@ -208,6 +209,10 @@ fn mark_ring_systems(atoms: &mut [Atom]) {
 pub fn prepare(atoms: &[InpAtom]) -> Vec<Vec<Atom>> {
     let mut whole: Vec<Atom> = atoms.iter().map(convert).collect();
     odd::fix_odd_things(&mut whole);
+    disconnect::disconnect_salts(&mut whole, atoms);
+    if disconnect::disconnect_metals(&mut whole) {
+        odd::remove_ion_pairs(&mut whole);
+    }
     let mut list = components(&whole);
     for c in &mut list {
         fold_hydrogens(c);

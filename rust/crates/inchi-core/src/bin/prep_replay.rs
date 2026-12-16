@@ -51,7 +51,7 @@ fn main() {
     let blocks = read_dump(dump);
     let data = std::fs::read(sdf).expect("read input");
     let mut reader = SdfReader::new(&data);
-    let (mut total, mut same) = (0u64, 0u64);
+    let (mut total, mut same, mut unproduced) = (0u64, 0u64, 0u64);
     let mut classes: BTreeMap<&'static str, u64> = BTreeMap::new();
     for (index, expected) in blocks.iter().enumerate() {
         let record = reader.next_record(Options::default());
@@ -60,7 +60,13 @@ fn main() {
         if read.err != 0 || read.num_atoms <= 0 {
             continue;
         }
-        for component in prep::prepare(&read.atoms[..read.num_atoms as usize]) {
+        let produced = prep::prepare(&read.atoms[..read.num_atoms as usize]);
+        let keys: Vec<Vec<u16>> = produced.iter().map(|c| key(c)).collect();
+        let mut missing: Vec<Vec<u16>> = expected.iter().map(|c| key(c)).filter(|k| !keys.contains(k)).collect();
+        missing.sort();
+        missing.dedup();
+        unproduced += missing.len() as u64;
+        for component in produced {
             total += 1;
             let k = key(&component);
             let candidates: Vec<&Vec<Atom>> = expected.iter().filter(|c| key(c) == k).collect();
@@ -85,6 +91,7 @@ fn main() {
         }
     }
     println!("{same} of {total} components identical to C's input ({:.2}%)", 100.0 * same as f64 / total.max(1) as f64);
+    println!("  atom sets of C that are not produced: {unproduced}");
     for (class, n) in classes {
         println!("  differs first in {class}: {n}");
     }
