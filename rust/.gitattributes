@@ -1,0 +1,2 @@
+# keep LF on checkout: shell scripts break with CRLF
+*    text=auto eol=lf
