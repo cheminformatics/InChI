@@ -217,7 +217,6 @@ pub(super) fn set_flow_to_check(bns: &mut Bns, iedge: usize, flow: i32) -> Optio
 pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) -> usize {
     let mut changes = 0;
     let non_stereo_test = bns.tot_st_cap > bns.tot_st_flow;
-    let no_stereo = non_stereo_test;
     for i in 0..atoms.len() {
         for k in 0..atoms[i].neighbor.len() {
             if (atoms[i].neighbor[k] as usize) < i {
@@ -244,6 +243,21 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) -> usize {
                 if let Some((dots, touched)) = set_flow_to_check(bns, iedge, test) {
                     let possible = dots == 0 || (dots > 0 && 2 * search::run(bns) == dots);
                     if possible {
+                        // With radicals, a change marks bonds non-stereo only where the radical takes part: for the
+                        // bonds fixed for the test if one of their atoms gains or loses it, for the bonds on the path
+                        // if the path starts or ends at one.
+                        let free = |cap: i32, flow: i32| cap > flow;
+                        let radical_moves = non_stereo_test
+                            && touched.iter().any(|&e| {
+                                let edge = &bns.edge[e];
+                                let (v1, v2) = (edge.neighbor1, edge.other(edge.neighbor1));
+                                let new_flow = if e == touched[0] { test } else { edge.flow };
+                                v1 < atoms.len() && v2 < atoms.len() && new_flow != edge.flow0 && [v1, v2].iter().any(|&v| {
+                                    let st = &bns.vert[v].st_edge;
+                                    free(st.cap0, st.flow0) != free(st.cap, st.flow)
+                                })
+                            });
+                        let radical_path = non_stereo_test && bns.vert.iter().any(|v| v.st_edge.pass != 0 && free(v.st_edge.cap0, v.st_edge.flow0));
                         for (e, edge) in bns.edge.iter().enumerate() {
                             if edge.pass == 0 {
                                 continue;
@@ -257,7 +271,7 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) -> usize {
                                 continue;
                             }
                             let [k1, k2] = edge.neigh_ord;
-                            let t = merged_bond_type(atoms[v1].bond_type[k1], edge.flow0, new_flow, no_stereo);
+                            let t = merged_bond_type(atoms[v1].bond_type[k1], edge.flow0, new_flow, if touched.contains(&e) { radical_moves } else { radical_path });
                             changes += (t != atoms[v1].bond_type[k1]) as usize;
                             atoms[v1].bond_type[k1] = t;
                             atoms[v2].bond_type[k2] = t;
