@@ -12,6 +12,8 @@
 #   T <group> mobile=<n> neg=<n>       (members: the atoms with ep=<group>)
 #   CANON <taut pass 0|1> atoms=<n> groups=<n>   then the result of C's canonical numbering, in canonical order:
 #   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
+#   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>...,
+#   per removed explicit H: RH <neighbour> <bond stereo> <isotope> x y z; STEREO/SC/SCI/SB: the final stereo tables
 # <i> and neighbours are 0-based positions in the component, <orig> is the 1-based input atom number.
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -103,6 +105,40 @@ src = src.replace(anchor, anchor + r'''            if (getenv("NORM_DUMP"))
                 fprintf(stderr, "\n");
             }
 ''')
+anchor = '                pStrErrStruct, ip->bNoWarnings);\n\n            if (RETURNED_ERROR(ret))\n'
+assert src.count(anchor) == 1
+src = src.replace(anchor, anchor.replace('            if (RETURNED_ERROR(ret))\n', r'''            if (getenv("NORM_DUMP") && !RETURNED_ERROR(ret))
+            {
+                int k, m, nrh = i ? num_removed_H_taut : num_removed_H;
+                const inp_ATOM *o = out_norm_data[i]->at;
+                const INChI_Stereo *st = pINChI->Stereo;
+                fprintf(stderr, "GEOM %d atoms=%d removed=%d\n", i, num_atoms, nrh);
+                for (k = 0; k < num_atoms; k++)
+                {
+                    fprintf(stderr, "X %d %.17g %.17g %.17g p=%d", k, o[k].x, o[k].y, o[k].z, (int)at[i][k].parity);
+                    for (m = 0; m < MAX_NUM_STEREO_BONDS && at[i][k].stereo_bond_neighbor[m]; m++)
+                        fprintf(stderr, " %d:%d", (int)at[i][k].stereo_bond_neighbor[m] - 1, (int)at[i][k].stereo_bond_parity[m]);
+                    fprintf(stderr, "\n");
+                }
+                for (k = num_atoms; k < num_atoms + nrh; k++)
+                    fprintf(stderr, "RH %d %d %d %.17g %.17g %.17g\n", (int)o[k].neighbor[0], (int)o[k].bond_stereo[0],
+                        (int)o[k].iso_atw_diff, o[k].x, o[k].y, o[k].z);
+                if (st)
+                {
+                    fprintf(stderr, "STEREO %d inv=%d trivial=%d\nSC %d", i, st->nCompInv2Abs, st->bTrivialInv, st->nNumberOfStereoCenters);
+                    for (k = 0; k < st->nNumberOfStereoCenters; k++)
+                        fprintf(stderr, " %d:%d", (int)st->nNumber[k], (int)st->t_parity[k]);
+                    fprintf(stderr, "\nSCI %d", st->nNumberOfStereoCenters);
+                    for (k = 0; k < st->nNumberOfStereoCenters; k++)
+                        fprintf(stderr, " %d:%d", (int)st->nNumberInv[k], (int)st->t_parityInv[k]);
+                    fprintf(stderr, "\nSB %d", st->nNumberOfStereoBonds);
+                    for (k = 0; k < st->nNumberOfStereoBonds; k++)
+                        fprintf(stderr, " %d:%d:%d", (int)st->nBondAtom1[k], (int)st->nBondAtom2[k], (int)st->b_parity[k]);
+                    fprintf(stderr, "\n");
+                }
+            }
+            if (RETURNED_ERROR(ret))
+'''))
 i = src.index('\nint  Create_INChI')
 src = src[:i] + helper + src[i:]
 if '#include <stdlib.h>' not in src:
