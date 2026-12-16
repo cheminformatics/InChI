@@ -1,6 +1,7 @@
 //! The string from the ported preparation and normaliser (`norm`), for measurement: no stereo layers are written
 //! and isotopic structures are refused. Not the path `inchi_with` takes.
 
+use crate::stereo::geom::{geometry, RemovedH};
 use super::{canon, layers, norm, renumber, write_inchi, Component, Unsupported, ORDER_CHECKS};
 use inchi_mol::InpAtom;
 use std::collections::BTreeMap;
@@ -16,79 +17,17 @@ pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
     Ok(result)
 }
 
-/// For structures the hand-written rules decline: the normaliser's string, if no stereo layer can apply.
-pub(super) fn without_stereo(atoms: &[InpAtom]) -> Option<String> {
-    // wedges and 3D coordinates give tetrahedral parities
-    if atoms.iter().any(|a| a.z != 0.0 || a.bond_stereo[..a.valence as usize].iter().any(|&w| w != 0)) {
+/// For structures the hand-written rules decline: the normaliser's string.
+pub(super) fn fallback(atoms: &[InpAtom]) -> Option<String> {
+    // the released C refuses atoms with more than 20 bonds (the reader here allows 50)
+    if atoms.iter().any(|a| a.valence > 20) {
         return None;
     }
     // only single, double, triple and aromatic bonds are read as C reads them
     if atoms.iter().any(|a| a.bond_type[..a.valence as usize].iter().any(|t| !(1..=4).contains(t))) {
         return None;
     }
-    if stereo_bond_possible(atoms) {
-        return None;
-    }
     inchi_norm(atoms).ok()
-}
-
-/// Some double (or aromatic) bond outside rings of up to 7 atoms has, at both ends, a substituent or a single H.
-/// Checked on the drawing and on the normalised components.
-fn stereo_bond_possible(atoms_in: &[InpAtom]) -> bool {
-    let drawn: Vec<(Vec<(usize, u8)>, i32)> = atoms_in
-        .iter()
-        .map(|a| {
-            let bonds = (0..a.valence as usize).map(|k| (a.neighbor[k] as usize, a.bond_type[k])).collect();
-            (bonds, a.num_h as i32 + a.num_iso_h.iter().map(|&h| h as i32).sum::<i32>())
-        })
-        .collect();
-    let normalised = std::panic::catch_unwind(|| {
-        norm::prep::prepare(atoms_in).into_iter().any(|mut atoms| {
-            norm::normalize(&mut atoms, false);
-            let list: Vec<(Vec<(usize, u8)>, i32)> = atoms
-                .iter()
-                .map(|a| (a.neighbor.iter().zip(&a.bond_type).map(|(&n, &t)| (n as usize, t & 0x0f)).collect(), a.num_h as i32))
-                .collect();
-            has_stereo_bond(&list)
-        })
-    });
-    has_stereo_bond(&drawn) || normalised.unwrap_or(true)
-}
-
-/// `atoms`: (bonds as (neighbour, order), implicit H).
-fn has_stereo_bond(atoms: &[(Vec<(usize, u8)>, i32)]) -> bool {
-    let substituted = |i: usize| {
-        let (bonds, h) = &atoms[i];
-        let others = bonds.len() - 1;
-        // another atom, or a single H (imine NH); not =O, =CH2
-        others > 0 || *h == 1
-    };
-    (0..atoms.len()).any(|u| {
-        atoms[u].0.iter().any(|&(v, order)| u < v && matches!(order, 2 | 4) && substituted(u) && substituted(v) && !in_small_ring(atoms, u, v))
-    })
-}
-
-/// Is there another path of at most 6 bonds between the two atoms of a bond?
-fn in_small_ring(atoms: &[(Vec<(usize, u8)>, i32)], u: usize, v: usize) -> bool {
-    let mut seen = vec![false; atoms.len()];
-    seen[u] = true;
-    let mut front = vec![u];
-    for step in 0..6 {
-        let mut next = Vec::new();
-        for &a in &front {
-            for &(b, _) in &atoms[a].0 {
-                if b == v && (step > 0 || a != u) {
-                    return true;
-                }
-                if b != v && !seen[b] {
-                    seen[b] = true;
-                    next.push(b);
-                }
-            }
-        }
-        front = next;
-    }
-    false
 }
 
 pub struct CanonicalTables {
@@ -181,12 +120,57 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {
             continue;
         }
-        built.push(component(&atoms, &info)?.0);
+        let mut c = component(&atoms, &info)?.0;
+        add_stereo(&mut c, &atoms, &info)?;
+        built.push(c);
     }
     let nothing = built.is_empty();
     let s = write_inchi(built, protons, false, (0, 0))?;
     // only protons: there is no formula layer to separate from `/p`
     Ok(if nothing { s.replacen("//p", "/p", 1) } else { s })
+}
+
+/// The `/b` and `/t` entries of one component from its drawing.
+fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(), Unsupported> {
+    let xyz: Vec<[f64; 3]> = atoms.iter().map(|a| a.xyz).collect();
+    let removed: Vec<RemovedH> = atoms
+        .iter()
+        .enumerate()
+        // the normaliser may have used up folded H for protons
+        .flat_map(|(i, a)| a.removed_h.iter().take(a.num_h.max(0) as usize).map(move |h| RemovedH { host: i as u16, stereo: h.stereo, isotope: h.isotope, xyz: h.xyz }))
+        .collect();
+    let drawn = geometry(atoms, &xyz, &removed);
+    if drawn.parity.iter().all(|&p| p == 0) && drawn.bonds.iter().all(|b| b.is_empty()) {
+        return Ok(());
+    }
+    let s = canonical_stereo_of(atoms, info, &drawn)?;
+    // where symmetry leaves an undefined parity, or drops some elements and keeps others, the result has differed
+    // from C's on the replayed components
+    if s.doubtful & 5 != 0 {
+        return Err(Unsupported::Stereo);
+    }
+    let symbol = |p: u8| if p == 1 || p == 2 { p as i8 } else { 3 };
+    c.bstereo = s.listed.bonds.iter().map(|&(a, b, p)| (a, b, symbol(p))).collect();
+    let mut centres: Vec<(u16, i8)> = s.listed.centres.iter().map(|&(n, p)| (n, symbol(p))).collect();
+    if !centres.is_empty() {
+        let flip = |p: u8| if p == 1 || p == 2 { 3 - p } else { p };
+        if s.inverted_is_lower == 0 {
+            c.meso = true;
+        } else {
+            // `write_inchi` inverts when the first defined parity is `+`: hand it only what that rule restores
+            let mirrored = s.other.bonds == s.listed.bonds && s.listed.centres.iter().map(|&(n, p)| (n, flip(p))).eq(s.other.centres.iter().copied());
+            if !mirrored || centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2) {
+                return Err(Unsupported::Stereo);
+            }
+            if s.inverted_is_lower < 0 {
+                for x in &mut centres {
+                    x.1 = if x.1 == 3 { 3 } else { 3 - x.1 };
+                }
+            }
+        }
+    }
+    c.stereo = centres;
+    Ok(())
 }
 
 fn labelling(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {

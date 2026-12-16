@@ -49,7 +49,9 @@ fn main() {
             let ours = geometry(&c.atoms, &c.xyz, &c.removed);
             if c.complete {
                 components += 1;
-                let class = match canonical_stereo_of(&c.atoms, &c.info, &ours) {
+                let result = canonical_stereo_of(&c.atoms, &c.info, &ours);
+                let doubtful = result.as_ref().map_or(0, |s| s.doubtful);
+                let class = match result {
                     Ok(s) if s.listed.bonds != c.table.bonds => "bond table".to_string(),
                     Ok(s) if s.listed.centres != c.table.centres => "centre table".to_string(),
                     Ok(s) if !c.table.centres.is_empty() && s.other != c.inverted => "inverted table".to_string(),
@@ -59,6 +61,7 @@ fn main() {
                 };
                 let listed = !c.table.bonds.is_empty() || !c.table.centres.is_empty();
                 stereo_components += u64::from(listed);
+                let class = if doubtful != 0 { format!("doubtful {doubtful} ({})", if class.is_empty() { "right" } else { "wrong" }) } else { class };
                 if class.is_empty() {
                     agreed += 1;
                     stereo_agreed += u64::from(listed);

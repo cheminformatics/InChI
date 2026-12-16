@@ -39,7 +39,7 @@ pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 /// (the result is then only correct for structures without real stereochemistry; used for measuring).
 pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
     // what the hand-written rules decline, the ported normaliser may answer
-    checked_drawn(atoms_in, ignore_stereo).or_else(|declined| from_norm::without_stereo(atoms_in).ok_or(declined))
+    checked_drawn(atoms_in, ignore_stereo).or_else(|declined| if ignore_stereo { None } else { from_norm::fallback(atoms_in) }.ok_or(declined))
 }
 
 fn checked_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {

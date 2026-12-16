@@ -20,6 +20,9 @@ pub struct Stereo {
     pub other: Descriptors,
     /// C's `nCompInv2Abs`: -1 if the inverted descriptors are the lower ones
     pub inverted_is_lower: i8,
+    /// symmetry decided something here in a way that does not always agree with C: an element was dropped as not
+    /// stereogenic, or an undefined parity stands among equivalent numberings
+    pub doubtful: u8,
 }
 
 const CALCULATE: u8 = 6;
@@ -288,5 +291,9 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
     if inverted_is_lower < 0 {
         std::mem::swap(&mut absolute, &mut inverted);
     }
-    Stereo { listed: absolute, other: inverted, inverted_is_lower }
+    let undefined = absolute.centres.iter().any(|c| !well_defined(c.1)) || absolute.bonds.iter().any(|b| !well_defined(b.2));
+    let dropped = present.iter().filter(|&&p| !p).count();
+    let left = present.len() - dropped;
+    let doubtful = if numberings.len() > 1 { u8::from(undefined) + 2 * u8::from(dropped > 0) + 4 * u8::from(dropped > 0 && left > 0) } else { 0 };
+    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful }
 }
