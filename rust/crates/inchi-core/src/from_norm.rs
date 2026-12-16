@@ -91,11 +91,18 @@ fn in_small_ring(atoms: &[(Vec<(usize, u8)>, i32)], u: usize, v: usize) -> bool 
     false
 }
 
+pub struct CanonicalTables {
+    pub connections: Vec<u16>,
+    pub groups: Vec<u16>,
+    /// per canonical position, the lowest equivalent one (C's `nSymmRank` in canonical order)
+    pub symmetry: Vec<u16>,
+}
+
 /// The connection table and the mobile-group table of one normalised component, for comparison with C's
 /// (`canon_replay`). The groups are laid out as C's `LinearCTTautomer`: per group (endpoints, H, charges,
 /// endpoint numbers), then 0.
-pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Vec<u16>, Vec<u16>), Unsupported> {
-    let c = std::panic::catch_unwind(|| component(atoms, info)).unwrap_or(Err(Unsupported::Tautomer))?;
+pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<CanonicalTables, Unsupported> {
+    let (c, symmetry) = std::panic::catch_unwind(|| component(atoms, info)).unwrap_or(Err(Unsupported::Tautomer))?;
     let mut groups = Vec::new();
     let mut i = 1;
     while i < c.tvec.len() {
@@ -107,7 +114,7 @@ pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(
     if !groups.is_empty() {
         groups.push(0);
     }
-    Ok((c.ct, groups))
+    Ok(CanonicalTables { connections: c.ct, groups, symmetry })
 }
 
 fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
@@ -134,7 +141,7 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {
             continue;
         }
-        built.push(component(&atoms, &info)?);
+        built.push(component(&atoms, &info)?.0);
     }
     let nothing = built.is_empty();
     let s = write_inchi(built, protons, false, (0, 0))?;
@@ -142,7 +149,7 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     Ok(if nothing { s.replacen("//p", "/p", 1) } else { s })
 }
 
-fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, Unsupported> {
+fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, Vec<u16>), Unsupported> {
     let m = atoms.len();
     let cadj: Vec<Vec<usize>> = atoms.iter().map(|a| a.neighbor.iter().map(|&n| n as usize).collect()).collect();
     // element ranks: C first, then alphabetically, but H atoms of the skeleton after everything
@@ -169,7 +176,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, U
         .collect();
     let member: Vec<usize> = atoms.iter().map(|a| groups.iter().position(|(g, _)| g.id == a.endpoint).unwrap_or(usize::MAX)).collect();
     let shape: Vec<(u16, u16)> = groups.iter().map(|(g, _)| (g.mobile - g.negative, g.negative)).collect();
-    let (rank, order, h, tvec) = lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape)?;
+    let Labelling { rank, order, h, tvec, symmetry } = lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape)?;
     let total_h: i32 = atoms.iter().map(|a| a.num_h as i32).sum();
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for a in atoms {
@@ -178,7 +185,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, U
     if total_h > 0 {
         *counts.entry("H".into()).or_default() += total_h as u32;
     }
-    Ok(Component {
+    let built = Component {
         iso: Vec::new(),
         bstereo: Vec::new(),
         meso: false,
@@ -192,7 +199,8 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, U
         h,
         h_total: total_h,
         charge: atoms.iter().map(|a| a.charge as i32).sum(),
-    })
+    };
+    Ok((built, symmetry))
 }
 
 /// Each atom in canonical order followed by its neighbours of lower rank.
@@ -207,9 +215,20 @@ fn connection_table(adj: &[Vec<usize>], rank: &[u16], order: &[usize]) -> Vec<u1
     ct
 }
 
+type State = (u16, usize, (u16, u16));
+
+struct Labelling {
+    rank: Vec<u16>,
+    order: Vec<usize>,
+    /// fixed H in canonical order (0 for the endpoints of mobile groups)
+    h: Vec<i32>,
+    tvec: Vec<u16>,
+    /// per canonical position, the lowest equivalent one
+    symmetry: Vec<u16>,
+}
+
 /// Of the labellings equivalent to `bare`, the one with the lowest H layer and then the lowest mobile groups.
 /// `member`: the group of each atom (`usize::MAX` for none), `shape`: (mobile H, negative charges) of the groups.
-#[allow(clippy::type_complexity)]
 fn lowest_labelling(
     adj: &[Vec<usize>],
     inv: &[Vec<u32>],
@@ -217,43 +236,91 @@ fn lowest_labelling(
     fixed: &[u16],
     member: &[usize],
     shape: &[(u16, u16)],
-) -> Result<(Vec<u16>, Vec<usize>, Vec<i32>, Vec<u16>), Unsupported> {
+) -> Result<Labelling, Unsupported> {
     const LIMIT: usize = 20_000;
     let m = adj.len();
     let generators = canon::symmetries(adj, inv).map_err(|_| Unsupported::TooSymmetric)?;
-    // a state is the assignment of (fixed H, group) to the atoms of the labelled skeleton
-    let start: Vec<(u16, usize)> = bare.order.iter().take(m).map(|&a| (fixed[a], member[a])).collect();
+    // a state is the assignment of (fixed H, group, shape of the group) to the atoms of the labelled skeleton;
+    // the groups are numbered by first appearance, so that states differing only in their names are one
+    let named = |state: Vec<State>| {
+        let mut names = vec![usize::MAX; shape.len()];
+        let mut next = 0;
+        state
+            .into_iter()
+            .map(|(h, g, sh)| {
+                if g == usize::MAX {
+                    return (h, g, sh);
+                }
+                if names[g] == usize::MAX {
+                    names[g] = next;
+                    next += 1;
+                }
+                (h, names[g], sh)
+            })
+            .collect::<Vec<State>>()
+    };
+    let start = named(bare.order.iter().take(m).map(|&a| (fixed[a], member[a], shape.get(member[a]).copied().unwrap_or((0, 0)))).collect());
     // the generators in canonical numbers
     let moves: Vec<Vec<usize>> = generators.iter().map(|g| bare.order.iter().take(m).map(|&a| bare.canon_rank[g[a]] as usize - 1).collect()).collect();
-    let key = |state: &[(u16, usize)]| {
+    let key = |state: &[State]| {
         let mut groups: Vec<(usize, Vec<u16>, (u16, u16))> = (0..shape.len())
             .map(|g| {
                 let ends: Vec<u16> = (0..m).filter(|&r| state[r].1 == g).map(|r| r as u16 + 1).collect();
-                (ends.len(), ends, shape[g])
+                (ends.len(), ends, state.iter().find(|s| s.1 == g).map_or((0, 0), |s| s.2))
             })
             .collect();
         // C's order comes out of its refinement search; ascending endpoint lists reproduce it in all but rare cases
         groups.sort_unstable();
         (state.iter().map(|s| s.0).collect::<Vec<u16>>(), groups)
     };
-    let mut seen = std::collections::HashSet::from([start.clone()]);
-    let mut todo = vec![start];
-    let mut best = key(&todo[0]);
-    while let Some(state) = todo.pop() {
-        for g in &moves {
-            let next: Vec<(u16, usize)> = g.iter().map(|&r| state[r]).collect();
-            if !seen.contains(&next) {
-                if seen.len() >= LIMIT {
-                    return Err(Unsupported::TooSymmetric);
-                }
-                let k = key(&next);
-                if k < best {
-                    best = k;
-                }
-                seen.insert(next.clone());
-                todo.push(next);
-            }
+    // every state reached, with the permutation that leads to it: states[i][r] = start[perm[i][r]]
+    let mut seen = std::collections::HashMap::from([(start.clone(), 0)]);
+    let mut states = vec![start];
+    let mut perms: Vec<Vec<usize>> = vec![(0..m).collect()];
+    let (mut best, mut best_at) = (key(&states[0]), 0);
+    // orbits of the symmetries that keep the start state (Schreier generators)
+    let mut orbit: Vec<usize> = (0..m).collect();
+    fn root(o: &mut [usize], mut x: usize) -> usize {
+        while o[x] != x {
+            o[x] = o[o[x]];
+            x = o[x];
         }
+        x
+    }
+    let mut i = 0;
+    while i < states.len() {
+        for g in &moves {
+            let next = named(g.iter().map(|&r| states[i][r]).collect());
+            let perm: Vec<usize> = g.iter().map(|&r| perms[i][r]).collect();
+            if let Some(&t) = seen.get(&next) {
+                for r in 0..m {
+                    let (a, b) = (root(&mut orbit, perms[t][r]), root(&mut orbit, perm[r]));
+                    orbit[a] = b;
+                }
+                continue;
+            }
+            if states.len() >= LIMIT {
+                return Err(Unsupported::TooSymmetric);
+            }
+            let k = key(&next);
+            if k < best {
+                (best, best_at) = (k, states.len());
+            }
+            seen.insert(next.clone(), states.len());
+            states.push(next);
+            perms.push(perm);
+        }
+        i += 1;
+    }
+    // each position gets the lowest number among the positions equivalent to it
+    let mut lowest = vec![0u16; m];
+    let mut symmetry = vec![0u16; m];
+    for r in 0..m {
+        let class = root(&mut orbit, perms[best_at][r]);
+        if lowest[class] == 0 {
+            lowest[class] = r as u16 + 1;
+        }
+        symmetry[r] = lowest[class];
     }
     // equally large groups with several mobile H, one inside the range of the other: C may list the inner one first
     // (mcule #9999); with one H it never did on the replayed components
@@ -270,5 +337,5 @@ fn lowest_labelling(
         }
     }
     let h = best.0.iter().map(|&code| if code == canon::EMPTY_H_NUMBER { 0 } else { (code - canon::BASE_H_NUMBER) as i32 }).collect();
-    Ok((bare.canon_rank.clone(), bare.order.iter().take(m).copied().collect(), h, tvec))
+    Ok(Labelling { rank: bare.canon_rank.clone(), order: bare.order.iter().take(m).copied().collect(), h, tvec, symmetry })
 }

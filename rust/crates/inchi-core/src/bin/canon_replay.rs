@@ -24,7 +24,7 @@ fn main() {
     let mut n = Counts::default();
     for path in &args {
         let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let (mut atoms, mut info, mut ct) = (Vec::<Atom>::new(), NormInfo::default(), Vec::new());
+        let (mut atoms, mut info, mut ct, mut sym) = (Vec::<Atom>::new(), NormInfo::default(), Vec::new(), Vec::new());
         let (mut record, mut output, mut tautomeric) = (String::new(), false, false);
         for line in std::io::BufReader::new(file).lines() {
             let line = line.unwrap();
@@ -47,6 +47,7 @@ fn main() {
                 // pass 1 is the mobile-H structure that Standard InChI reports
                 "CANON" => tautomeric = rest.starts_with("1 "),
                 "CT" => ct = numbers(),
+                "SYM" => sym = numbers(),
                 "TCT" if tautomeric => {
                     let mut groups = numbers();
                     // no group at all is written as nothing or as a lone terminator
@@ -54,18 +55,21 @@ fn main() {
                         groups.clear();
                     }
                     n.total += 1;
-                    let class = match canonical_tables(&atoms, &info) {
-                        Ok((c, g)) if c == ct && g == groups => {
+                    let tables = canonical_tables(&atoms, &info);
+                    let class = match &tables {
+                        Ok(t) if t.connections != ct => "connection table".to_string(),
+                        Ok(t) if t.groups != groups => "mobile groups".to_string(),
+                        Ok(t) if t.symmetry != sym => "symmetry ranks".to_string(),
+                        Ok(_) => {
                             n.same += 1;
                             continue;
                         }
-                        Ok((c, _)) if c != ct => "connection table".to_string(),
-                        Ok(_) => "mobile groups".to_string(),
                         Err(e) => format!("declined: {e:?}"),
                     };
                     let count = n.classes.entry(class.clone()).or_default();
                     if verbose && *count == 0 {
-                        println!("first {class}: {path} record {record}\n  C {ct:?} {groups:?}\n  R {:?}", canonical_tables(&atoms, &info));
+                        let r = tables.as_ref().ok().map(|t| (&t.connections, &t.groups, &t.symmetry));
+                        println!("first {class}: {path} record {record}\n  C {ct:?} {groups:?} {sym:?}\n  R {r:?}");
                     }
                     *count += 1;
                 }
