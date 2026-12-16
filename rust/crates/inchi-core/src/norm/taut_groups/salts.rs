@@ -3,31 +3,51 @@
 //! with the matching modes of `bExistsAltPath` and `bSetBnsToCheckAltPath` (ichi_bns.c).
 
 use super::super::alt_bonds::set_flow_to_check;
-use super::super::bns::{Edge, StEdge, MAX_BOND_EDGE_CAP};
+use super::super::bns::MAX_BOND_EDGE_CAP;
 use super::super::charge_groups::{add_probe, mark_path_bonds};
+use super::super::hard_protons::{is_type, NEG};
 use super::super::isotopic::{acidic_h, acidic_minus, salt_endpoint, salt_oxygen, salt_thiol, ACCEPTOR, DONOR_H, DONOR_NEG};
 use super::*;
 
-const VERT_TEMP: u16 = 0x0040;
-const VERT_ANY_GROUP: u16 = 0x0034;
 const P_DONOR: u8 = 8;
 const P_ACCEPTOR: u8 = 16;
 
 #[derive(Clone, Copy)]
 struct Salt {
     atom: usize,
-    /// 0: terminal O-like on unsaturated C, 1: other end point, 2: C-SH
+    /// 0: terminal O-like on unsaturated C, 1: other end point, 2: C-SH, 4: may have taken part in a proton move
     kind: u8,
     subtype: u8,
     group: usize,
     disabled: bool,
 }
 
-/// The candidate list `MarkSaltChargeGroups` keeps between calls.
-#[derive(Default)]
-pub(super) struct FirstPass {
-    candidates: Vec<Salt>,
-    exhausted: bool,
+/// `bIsHardRemHCandidate`: an atom that H or (-) could leave or reach in the hard proton moves.
+fn hard_h_candidate(atoms: &[Atom], i: usize) -> Option<u8> {
+    if !is_type(atoms, i, NEG.0, NEG.1) {
+        return None;
+    }
+    let a = &atoms[i];
+    let neutral = a.chem_bonds_valence as i32 + a.num_h as i32 - a.charge as i32;
+    if neutral != 2 && neutral != 3 {
+        return None;
+    }
+    let bonds = a.neighbor.len() as i32;
+    let mut subtype = 0;
+    for (cap, flow, donor) in [(neutral - bonds, a.num_h as i32, DONOR_H), (neutral - bonds - a.num_h as i32, (a.charge == -1) as i32, DONOR_NEG)] {
+        let flow = flow.min(cap);
+        if cap != 0 {
+            subtype |= if cap > flow { ACCEPTOR } else { 0 } | if flow != 0 { donor } else { 0 };
+        }
+    }
+    (subtype != 0).then_some(subtype)
+}
+
+/// Is there an acceptor, and a donor of (-)? After proton moves a donor of H is enough.
+fn exchange_possible(list: &[Salt], force: bool) -> bool {
+    let all = list.iter().fold(0, |m, c| m | c.subtype);
+    let donor = if force { all & (DONOR_NEG | DONOR_H) != 0 } else { all & DONOR_NEG != 0 && !list.iter().all(|c| c.kind == 1) };
+    all & ACCEPTOR != 0 && donor
 }
 
 /// `AddEndPoint`
@@ -109,16 +129,16 @@ impl State<'_> {
         let new2 = donors == g2.is_some() && !same;
         let set2 = donors == g2.is_some();
         if new1 {
-            dots += add_vertex(&mut net, act1, if same { 2 } else { 1 });
+            dots += net.add_vertex(act1, if same { 2 } else { 1 });
         }
         if new2 {
-            dots += add_vertex(&mut net, act2, 1);
+            dots += net.add_vertex(act2, 1);
         }
         if !new1 {
-            dots += add_st_cap(&mut net, act1, act2, adjacent_donors);
+            dots += net.add_st_cap(act1, act2, adjacent_donors);
         }
         if !set2 {
-            dots += add_st_cap(&mut net, act2, act1, adjacent_donors);
+            dots += net.add_st_cap(act2, act1, adjacent_donors);
         }
         if dots < 0 || dots % 2 != 0 {
             return false;
@@ -131,36 +151,39 @@ impl State<'_> {
         found
     }
 
-    /// `MarkSaltChargeGroups`. Returns the number of changes.
-    pub(super) fn mark_salts(&mut self, pass: &mut FirstPass, atoms: &mut [Atom]) -> usize {
-        if pass.exhausted {
+    /// The acidic atoms: terminal O-like, other end points that may exchange H or (-), C-SH.
+    fn salt_atoms(&self, atoms: &[Atom], force: bool) -> Vec<Salt> {
+        let groups = self.tgroups();
+        let mut list = Vec::new();
+        for i in 0..atoms.len() {
+            let found = salt_oxygen(atoms, i, &groups)
+                .map(|s| (0, s))
+                .or_else(|| salt_endpoint(atoms, i, &groups, true).map(|s| (1, s)))
+                .or_else(|| salt_thiol(atoms, i).map(|donor| (2, if donor { P_DONOR } else { P_ACCEPTOR })))
+                .or_else(|| if force { hard_h_candidate(atoms, i).map(|s| (4, s)) } else { None });
+            if let Some((kind, subtype)) = found {
+                list.push(Salt { atom: i, kind, subtype, group: atoms[i].endpoint as usize, disabled: false });
+            }
+        }
+        list
+    }
+
+    /// `MarkSaltChargeGroups`. Returns the number of changes; `exhausted` is set once there is nothing to test.
+    pub(super) fn mark_salts(&mut self, exhausted: &mut bool, atoms: &mut [Atom], force: bool) -> usize {
+        if *exhausted {
             return 0;
         }
-        if pass.candidates.is_empty() {
-            let groups = self.tgroups();
-            for i in 0..atoms.len() {
-                let found = salt_oxygen(atoms, i, &groups).map(|s| (0, s)).or_else(|| salt_endpoint(atoms, i, &groups, true).map(|s| (1, s)));
-                if let Some((kind, subtype)) = found {
-                    pass.candidates.push(Salt { atom: i, kind, subtype, group: atoms[i].endpoint as usize, disabled: false });
-                }
-            }
-            let all = pass.candidates.iter().fold(0, |m, c| m | c.subtype);
-            if pass.candidates.len() <= 1 || pass.candidates.iter().all(|c| c.kind == 1) || all & DONOR_NEG == 0 || all & ACCEPTOR == 0 {
-                pass.candidates.clear();
-                pass.exhausted = true;
-                return 0;
-            }
+        let list = self.salt_atoms(atoms, false);
+        if list.len() <= 1 || !exchange_possible(&list, force) {
+            *exhausted = true;
+            return 0;
         }
         let (mut total, mut tested) = (0, false);
-        let list = pass.candidates.clone();
         loop {
             let mut changes = 0;
             for i1 in 0..list.len() {
                 for i2 in i1 + 1..list.len() {
                     let (a, b) = (list[i1], list[i2]);
-                    if a.kind != 0 && b.kind != 0 {
-                        continue;
-                    }
                     if atoms[a.atom].endpoint != 0 && atoms[a.atom].endpoint == atoms[b.atom].endpoint {
                         continue;
                     }
@@ -184,26 +207,16 @@ impl State<'_> {
             }
         }
         if !tested {
-            pass.exhausted = true;
+            *exhausted = true;
         }
         total
     }
 
     /// `MarkSaltChargeGroups2`: true if a new group was made or groups were merged.
-    pub(super) fn mark_salt_pairs(&mut self, atoms: &mut [Atom]) -> bool {
-        let groups = self.tgroups();
-        let mut list = Vec::new();
-        for i in 0..atoms.len() {
-            let found = salt_oxygen(atoms, i, &groups)
-                .map(|s| (0, s))
-                .or_else(|| salt_endpoint(atoms, i, &groups, true).map(|s| (1, s)))
-                .or_else(|| salt_thiol(atoms, i).map(|donor| (2, if donor { P_DONOR } else { P_ACCEPTOR })));
-            if let Some((kind, subtype)) = found {
-                list.push(Salt { atom: i, kind, subtype, group: atoms[i].endpoint as usize, disabled: false });
-            }
-        }
-        let all = list.iter().fold(0, |m, c| m | c.subtype);
-        if list.len() <= 1 || all & ACCEPTOR == 0 || all & DONOR_NEG == 0 || list.iter().all(|c| c.kind == 1) {
+    /// `force`: protons were moved, so look also at donors without (-) and at the atoms involved.
+    pub(super) fn mark_salt_pairs(&mut self, atoms: &mut [Atom], force: bool) -> bool {
+        let mut list = self.salt_atoms(atoms, force);
+        if list.len() <= 1 || !exchange_possible(&list, force) {
             return false;
         }
         // one candidate per t-group
@@ -273,7 +286,7 @@ impl State<'_> {
     }
 
     /// `MergeSaltTautGroups`: join all t-groups and other acidic atoms if both (-) and H are among them.
-    pub(super) fn merge_salts(&mut self, atoms: &mut [Atom]) {
+    pub(super) fn merge_salts(&mut self, atoms: &mut [Atom], force: bool) {
         let groups = self.tgroups();
         let mut list = Vec::new();
         for i in 0..atoms.len() {
@@ -291,7 +304,8 @@ impl State<'_> {
             list.push(Salt { atom: i, kind: 0, subtype, group, disabled: false });
         }
         let all = list.iter().fold(0, |m, c| m | c.subtype);
-        if list.len() <= 1 || all & (DONOR_NEG | P_ACCEPTOR) == 0 || all & (DONOR_H | P_DONOR) == 0 {
+        let one_sided = all & (DONOR_NEG | P_ACCEPTOR) == 0 || all & (DONOR_H | P_DONOR) == 0;
+        if list.len() <= 1 || (one_sided && !(force && !self.groups.is_empty())) {
             return;
         }
         let mut ends = Vec::new();
@@ -307,30 +321,4 @@ impl State<'_> {
             self.register(atoms, &mut ends);
         }
     }
-}
-
-/// `bAddNewVertex` with no flow: a temporary vertex that wants `cap` units from `v`. Returns the new "dots".
-fn add_vertex(net: &mut Bns, v: usize, cap: i32) -> i32 {
-    let (new_vertex, new_edge) = (net.vert.len(), net.edge.len());
-    let ord = net.vert[v].iedge.len();
-    net.edge.push(Edge { neighbor1: v, neighbor12: v ^ new_vertex, neigh_ord: [ord, 0], cap, cap0: cap, ..Edge::default() });
-    net.vert[v].iedge.push(new_edge);
-    net.vert.push(Vertex { st_edge: StEdge { cap, cap0: cap, ..StEdge::default() }, typ: VERT_TEMP, iedge: vec![new_edge] });
-    cap
-}
-
-/// `bAddStCapToAVertex`
-fn add_st_cap(net: &mut Bns, v1: usize, v2: usize, adjacent_donors: bool) -> i32 {
-    net.vert[v1].st_edge.cap += 1;
-    if net.vert[v1].typ & VERT_ANY_GROUP == 0 {
-        for k in 0..net.vert[v1].iedge.len() {
-            let e = net.vert[v1].iedge[k];
-            let v = net.edge[e].other(v1);
-            if (v == v2 && !adjacent_donors) || net.vert[v].typ & VERT_ANY_GROUP != 0 {
-                continue;
-            }
-            net.edge[e].cap = net.vert[v].st_edge.cap.min(net.vert[v1].st_edge.cap).min(MAX_BOND_EDGE_CAP);
-        }
-    }
-    1
 }

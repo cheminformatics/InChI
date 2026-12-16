@@ -213,7 +213,9 @@ pub(super) fn set_flow_to_check(bns: &mut Bns, iedge: usize, flow: i32) -> Optio
 }
 
 /// `BnsTestAndMarkAltBonds`
-pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) {
+/// Returns the number of bond types changed.
+pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) -> usize {
+    let mut changes = 0;
     let non_stereo_test = bns.tot_st_cap > bns.tot_st_flow;
     let no_stereo = non_stereo_test;
     for i in 0..atoms.len() {
@@ -256,6 +258,7 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) {
                             }
                             let [k1, k2] = edge.neigh_ord;
                             let t = merged_bond_type(atoms[v1].bond_type[k1], edge.flow0, new_flow, no_stereo);
+                            changes += (t != atoms[v1].bond_type[k1]) as usize;
                             atoms[v1].bond_type[k1] = t;
                             atoms[v2].bond_type[k2] = t;
                         }
@@ -265,6 +268,7 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) {
             }
         }
     }
+    changes
 }
 
 /// `remove_alt_bond_marks`

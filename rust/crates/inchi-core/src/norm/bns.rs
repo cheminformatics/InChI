@@ -5,6 +5,14 @@
 use super::Atom;
 
 pub const VERT_TYPE_ATOM: u16 = 0x0001;
+pub const VERT_ENDPOINT: u16 = 0x0002;
+pub const VERT_TGROUP: u16 = 0x0004;
+pub const VERT_C_POINT: u16 = 0x0008;
+pub const VERT_C_GROUP: u16 = 0x0010;
+pub const VERT_C_NEGATIVE: u16 = 0x0020;
+pub const VERT_TEMP: u16 = 0x0040;
+pub const VERT_ACID: u16 = 0x0100;
+const VERT_ANY_GROUP: u16 = 0x0034;
 pub const MAX_BOND_EDGE_CAP: i32 = 2;
 pub const AROM_BOND_EDGE_CAP: i32 = 1;
 const BOND_TYPE_MASK: u8 = 0x0f;
@@ -64,6 +72,36 @@ pub struct Bns {
     pub edge: Vec<Edge>,
     pub tot_st_cap: i32,
     pub tot_st_flow: i32,
+    /// restrict the search so that H and (-) do not trade places on non-acidic atoms (`type_TACN`)
+    pub acid_rules: bool,
+}
+
+impl Bns {
+    /// `bAddNewVertex` with no flow: a temporary vertex that wants `cap` units from `v`. Returns the new "dots".
+    pub(super) fn add_vertex(&mut self, v: usize, cap: i32) -> i32 {
+        let (new_vertex, new_edge) = (self.vert.len(), self.edge.len());
+        let ord = self.vert[v].iedge.len();
+        self.edge.push(Edge { neighbor1: v, neighbor12: v ^ new_vertex, neigh_ord: [ord, 0], cap, cap0: cap, ..Edge::default() });
+        self.vert[v].iedge.push(new_edge);
+        self.vert.push(Vertex { st_edge: StEdge { cap, cap0: cap, ..StEdge::default() }, typ: VERT_TEMP, iedge: vec![new_edge] });
+        cap
+    }
+
+    /// `bAddStCapToAVertex`
+    pub(super) fn add_st_cap(&mut self, v1: usize, v2: usize, adjacent_donors: bool) -> i32 {
+        self.vert[v1].st_edge.cap += 1;
+        if self.vert[v1].typ & VERT_ANY_GROUP == 0 {
+            for k in 0..self.vert[v1].iedge.len() {
+                let e = self.vert[v1].iedge[k];
+                let v = self.edge[e].other(v1);
+                if (v == v2 && !adjacent_donors) || self.vert[v].typ & VERT_ANY_GROUP != 0 {
+                    continue;
+                }
+                self.edge[e].cap = self.vert[v].st_edge.cap.min(self.vert[v1].st_edge.cap).min(MAX_BOND_EDGE_CAP);
+            }
+        }
+        1
+    }
 }
 
 pub(super) fn is_centerpoint_elem(el: u8) -> bool {

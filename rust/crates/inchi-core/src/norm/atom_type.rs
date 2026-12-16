@@ -137,7 +137,7 @@ pub fn get_atom_charge_type(atoms: &[Atom], at_no: usize, totals: Option<&mut To
     if error { ATT_NONE } else { at_type }
 }
 
-fn classify(atoms: &[Atom], at_no: usize) -> Classified {
+pub(super) fn classify(atoms: &[Atom], at_no: usize) -> Classified {
     let at = &atoms[at_no];
     let exit = Classified { at_type: ATT_NONE, mask: None };
     let done = |at_type: u16, bits: &[usize]| Classified { at_type, mask: Some(bits.iter().fold(0u32, |m, &b| m | 1 << b)) };

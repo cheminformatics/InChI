@@ -7,6 +7,7 @@ pub mod alt_bonds;
 pub mod bns;
 pub mod charge_groups;
 pub mod forbidden;
+pub mod hard_protons;
 pub mod isotopic;
 pub mod protons;
 pub mod search;
@@ -57,7 +58,6 @@ pub struct NormInfo {
 
 /// `mark_alt_bonds_and_taut_groups`, tautomeric pass: flow adjustment, simple (de)protonation, charge groups,
 /// alternating bonds, 1,3 mobile-H groups, non-stereo marking.
-/// Missing: the hard proton moves.
 /// `isotopic`: some atom or H of the whole structure is isotopic.
 pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     let mut totals = atom_type::mark_at_type(atoms);
@@ -66,13 +66,13 @@ pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     forbidden::set_forbidden_edges(&mut net, atoms);
     alt_bonds::adjust_flow(&mut net, atoms);
     if totals[atom_type::tot::NUM_CHARGES] != 0 {
-        protons::remove_protons_and_charges(atoms, &mut totals, &mut info);
+        protons::remove_protons_and_charges(&mut net, atoms, &mut totals, &mut info);
     }
     let base = net.clone();
     let mut charges = charge_groups::Search::default();
     charge_groups::mark_charge_groups(&mut charges, &mut net, atoms);
     alt_bonds::test_and_mark(&mut net, atoms);
-    let groups = taut_groups::run(&base, &mut net, &mut charges, atoms);
+    let groups = taut_groups::run(&base, &mut net, &mut charges, atoms, info.flags & protons::FORCE_SALT != 0);
     if isotopic {
         isotopic::mark_isotopic_h_points(atoms, &groups);
     }

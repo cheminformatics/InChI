@@ -1,17 +1,24 @@
 //! `RemoveNPProtonsAndAcidCharges`, simple part (ichi_bns.c): neutralize by removing H(+) from N, P and onium O,
-//! then by removing H(+) from acids or adding it to anions. These leave the network unchanged.
-//!
-//! Missing: `HardRemoveHplusNP`, `HardRemoveAcidicProtons`, `HardAddAcidicProtons`.
+//! then by removing H(+) from acids or adding it to anions. These leave the network unchanged; where they do not
+//! suffice, the moves in `hard_protons` follow.
 
 use super::atom_type::{self as t, get_atom_charge_type, tot, Totals};
+use super::bns::Bns;
+use super::hard_protons::{self, Kind};
 use super::{Atom, NormInfo};
 
 const NPO_SIMPLE_REMOVED: u32 = 0x0001;
 const AC_SIMPLE_ADDED: u32 = 0x0004;
 const AC_SIMPLE_REMOVED: u32 = 0x0008;
+const NP_HARD_REMOVED: u32 = 0x0002;
+const AC_HARD_REMOVED: u32 = 0x0010;
+const AC_HARD_ADDED: u32 = 0x0020;
+const CHARGE_CANCEL: u32 = 0x0040;
+/// flags after which the salt passes look further
+pub const FORCE_SALT: u32 = NP_HARD_REMOVED | AC_HARD_REMOVED | AC_HARD_ADDED;
 
 /// `AddOrRemoveExplOrImplH` with -1: plain H goes first, then 1H, D, T. (`num_h` includes the isotopic ones.)
-fn remove_proton(a: &mut Atom, info: &mut NormInfo) {
+pub(super) fn remove_proton(a: &mut Atom, info: &mut NormInfo) {
     let isotopic: i32 = a.num_iso_h.iter().map(|&x| x as i32).sum();
     if a.num_h == 0 {
         return;
@@ -73,7 +80,7 @@ fn neutralize(atoms: &mut [Atom], totals: &mut Totals, wanted: i32, steps: &[u16
     done
 }
 
-pub fn remove_protons_and_charges(atoms: &mut [Atom], totals: &mut Totals, info: &mut NormInfo) {
+pub fn remove_protons_and_charges(net: &mut Bns, atoms: &mut [Atom], totals: &mut Totals, info: &mut NormInfo) {
     // H(+) on N, P and O(+)
     let mut removed = 0;
     for i in 0..atoms.len() {
@@ -89,28 +96,66 @@ pub fn remove_protons_and_charges(atoms: &mut [Atom], totals: &mut Totals, info:
     if removed > 0 {
         info.flags |= NPO_SIMPLE_REMOVED;
     }
-    let charge = totals[tot::TOT_CHARGE];
-    if charge > 0 {
-        let acids = [t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_HAL_ACID];
-        let n = neutralize(atoms, totals, charge, &acids, |a| a.charge == 0 && a.num_h != 0, |a| {
-            a.charge -= 1;
-            remove_proton(a, info);
-        });
-        if n > 0 {
-            info.flags |= AC_SIMPLE_REMOVED;
-        }
-    } else if charge < 0 {
-        let anions = [
-            t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_OH_MINUS | t::ATT_HAL_ANION,
-            t::ATT_NP_MINUS_V23,
-        ];
-        let n = neutralize(atoms, totals, -charge, &anions, |a| a.charge == -1, |a| {
-            a.charge += 1;
-            a.num_h += 1;
-        });
-        if n > 0 {
-            info.removed_protons -= n;
-            info.flags |= AC_SIMPLE_ADDED;
+    let mut cancelled = 0;
+    if totals[tot::NP_PLUS] != 0 {
+        let (moved, n) = hard_protons::run(Kind::RemoveNp, net, atoms, totals, info);
+        cancelled += n;
+        if moved > 0 {
+            info.flags |= NP_HARD_REMOVED;
         }
     }
+    let charge = totals[tot::TOT_CHARGE];
+    if charge > 0 {
+        if remove_acidic(atoms, totals, info, charge) > 0 {
+            info.flags |= AC_SIMPLE_REMOVED;
+        }
+        let left = totals[tot::TOT_CHARGE];
+        if left > 0 {
+            let (moved, n) = hard_protons::run(Kind::RemoveAcidic(left), net, atoms, totals, info);
+            cancelled += n;
+            if moved > 0 {
+                remove_acidic(atoms, totals, info, moved);
+                info.flags |= AC_HARD_REMOVED;
+            }
+        }
+    } else if charge < 0 {
+        if add_acidic(atoms, totals, info, -charge) > 0 {
+            info.flags |= AC_SIMPLE_ADDED;
+        }
+        let left = -totals[tot::TOT_CHARGE];
+        if left > 0 {
+            let (moved, n) = hard_protons::run(Kind::AddAcidic(left), net, atoms, totals, info);
+            cancelled += n;
+            if moved > 0 {
+                add_acidic(atoms, totals, info, moved);
+                info.flags |= AC_HARD_ADDED;
+            }
+        }
+    }
+    if cancelled > 0 {
+        info.flags |= CHARGE_CANCEL;
+    }
+}
+
+/// `SimpleRemoveAcidicProtons`
+fn remove_acidic(atoms: &mut [Atom], totals: &mut Totals, info: &mut NormInfo, wanted: i32) -> i32 {
+    let acids = [t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_HAL_ACID];
+    neutralize(atoms, totals, wanted, &acids, |a| a.charge == 0 && a.num_h != 0, |a| {
+        a.charge -= 1;
+        remove_proton(a, info);
+    })
+}
+
+/// `SimpleAddAcidicProtons`
+fn add_acidic(atoms: &mut [Atom], totals: &mut Totals, info: &mut NormInfo, wanted: i32) -> i32 {
+    let anions = [
+        t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_OH_MINUS | t::ATT_HAL_ANION,
+        t::ATT_NP_MINUS_V23,
+    ];
+    let n = neutralize(atoms, totals, wanted, &anions, |a| a.charge == -1, |a| {
+        a.charge += 1;
+        a.num_h += 1;
+    });
+    info.removed_protons -= n;
+    n
 }

@@ -1,8 +1,9 @@
 //! `BalancedNetworkSearch` and its helpers (ichi_bns.c): the Kocay-Stone search for an augmenting path in the
 //! balanced network. Vertices: s = 0, t = 1, atom i is x = 2i+2 and y = 2i+3; `v ^ 1` is the complement v'.
 //! The order of scanning is that of C, so that ties are broken the same way.
-//! Not ported yet: the t-group/c-group restrictions (`type_TACN`) and the radical search.
+//! Not ported yet: the radical search.
 
+use super::bns::{VERT_ACID, VERT_C_GROUP, VERT_C_NEGATIVE, VERT_TGROUP};
 use super::bns::Bns;
 
 const S: usize = 0;
@@ -93,6 +94,77 @@ impl Search<'_> {
             return None;
         }
         Some((((v - 2) ^ (2 * edge.neighbor12 + 1)) + 2, Link::Bond(e)))
+    }
+
+    /// The atom or group vertex a search vertex stands for.
+    fn kind(&self, v: usize) -> (bool, bool) {
+        let typ = self.bns.vert[v / 2 - 1].typ;
+        (typ & VERT_TGROUP != 0, typ & (VERT_C_GROUP | VERT_C_NEGATIVE) == VERT_C_GROUP | VERT_C_NEGATIVE)
+    }
+
+    /// Does the step through `v` concern the H / (-) restriction, i.e. is `v` a non-acidic vertex?
+    fn restricted(&self, v: usize) -> bool {
+        self.bns.acid_rules && v > 1 && self.bns.vert[v / 2 - 1].typ & VERT_ACID == 0
+    }
+
+    /// `bIgnoreVertexNonTACN_atom`: from group `u`, do not enter `v` if it can only pass on to the other kind.
+    fn ignore_atom(&self, u: usize, v: usize) -> bool {
+        if u <= 1 || !self.restricted(v) {
+            return false;
+        }
+        let (t, c) = self.kind(u);
+        if !t && !c {
+            return false;
+        }
+        let (mut allowed, mut found) = (0, 0);
+        for i in 1..self.degree(v) {
+            let Some((w, link)) = self.neighbor(v, i) else { continue };
+            if w <= 1 || w == u || self.residual(v, w, link) <= 0 {
+                continue;
+            }
+            allowed += 1;
+            let (wt, wc) = self.kind(w);
+            found += if t { wc } else { wt } as usize;
+        }
+        found > 0 && allowed == 1
+    }
+
+    /// `bIgnoreVertexNonTACN_group`: do not go from a group through non-acidic `v` to a group `w` of the other kind.
+    fn ignore_group(&self, v: usize, w: usize) -> bool {
+        if w <= 1 || !self.restricted(v) {
+            return false;
+        }
+        let Some((u, link)) = self.previous(v) else { return false };
+        let Link::Bond(e) = link else { return false };
+        let edge = &self.bns.edge[e];
+        if u <= 1 || edge.neighbor12 != (u / 2 - 1) ^ (v / 2 - 1) || (edge.neighbor1 != u / 2 - 1 && edge.neighbor1 != v / 2 - 1) {
+            return false;
+        }
+        let ((ut, uc), (wt, wc)) = (self.kind(u), self.kind(w));
+        (ut || uc) && (wt || wc) && (ut as u8 + wt as u8) == 1
+    }
+
+    /// `GetPrevVertex`: the vertex before `y` on the tree path, with the edge between them.
+    fn previous(&self, y: usize) -> Option<(usize, Link)> {
+        let (w, z, link) = match self.switch[y] {
+            Some(_) => self.switch_of(y),
+            None => return None,
+        };
+        if z == y {
+            return Some((w, link));
+        }
+        let (x, mut y2) = (prim(y), prim(z));
+        loop {
+            self.switch[y2]?;
+            let (w, z, link) = self.switch_of(y2);
+            if w == x {
+                return Some((if (y + z) % 2 != 0 { z } else { prim(z) }, link));
+            }
+            if w == y2 {
+                return None;
+            }
+            y2 = w;
+        }
     }
 
     /// `GetEdgePointer`: the edge and whether `u -> v` runs against it.
@@ -270,6 +342,9 @@ impl Search<'_> {
                 if self.is_tree_edge(u, v) || self.residual(u, v, link) <= 0 {
                     continue;
                 }
+                if self.bns.acid_rules && (self.ignore_atom(u, v) || self.ignore_group(u, v)) {
+                    continue;
+                }
                 match self.find_base(v) {
                     None => {
                         self.scan.push(v);
@@ -280,7 +355,7 @@ impl Search<'_> {
                         self.base[v] = Base::Blossom;
                     }
                     Some(b_v) => {
-                        if self.tree[prim(v)] >= TREE_IN_2BLOSS && !self.is_tree_edge(prim(u), prim(v)) && b_u != b_v {
+                        if self.tree[prim(v)] >= TREE_IN_2BLOSS && !self.is_tree_edge(prim(u), prim(v)) && b_u != b_v && !(self.bns.acid_rules && self.ignore_group(prim(v), u)) {
                             let w = self.make_blossom(u, v, link, b_u, b_v);
                             b_u = w;
                             if prim(w) == T {
