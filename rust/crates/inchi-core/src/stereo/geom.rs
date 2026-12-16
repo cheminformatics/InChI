@@ -476,11 +476,22 @@ fn in_small_ring(atoms: &[Atom], from: usize, to: usize) -> bool {
     level[to] != usize::MAX && level[to] + 1 < 8
 }
 
-/// The geometric stereo descriptors of one component: per atom its parity (C's `parity`) and its stereo bonds as
-/// (other end, parity + 8 * cumulene length).
+/// One stereo bond as seen from one of its ends.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bond {
+    pub other: u16,
+    /// parity class + 8 * cumulene length
+    pub parity: u8,
+    /// how the planes of the two ends face each other, -100..100 (C's `stereo_bond_z_prod`); 0 if an end has no parity
+    pub z_prod: i8,
+    /// position of the bond in this atom's neighbour list
+    pub position: u8,
+}
+
+/// The geometric stereo descriptors of one component: per atom its parity (C's `parity`) and its stereo bonds.
 pub struct Geometry {
     pub parity: Vec<u8>,
-    pub bonds: Vec<Vec<(u16, u8)>>,
+    pub bonds: Vec<Vec<Bond>>,
 }
 
 pub fn geometry(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH]) -> Geometry {
@@ -631,6 +642,7 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
             continue;
         }
         let mut result = action(p, unknown).min(action(q, unknown));
+        let mut z_prod = 0;
         let well = |v: i32| matches!(v.abs(), 1 | 2);
         if well(p) && well(q) {
             let product = if chain_length % 2 == 1 {
@@ -639,14 +651,16 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
                 let [u, v] = [one.normal, two.normal];
                 ((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / 100).clamp(-100, 100)
             };
+            z_prod = product as i8;
             if product.abs() < 50 {
                 result = result.min(PARITY_UNDEFINED as i32);
             }
         }
         if result > 0 && p > 0 && q > 0 && out.bonds[a].len() < 3 && out.bonds[b].len() < 3 {
             let value = (result as u8) | (chain_length * 8);
-            out.bonds[a].push((b as u16, value));
-            out.bonds[b].push((a as u16, value));
+            let back = atoms[b].neighbor.iter().position(|&n| n as usize == if chain_length == 0 { a } else { chain_end(atoms, a, k) });
+            out.bonds[a].push(Bond { other: b as u16, parity: value, z_prod, position: k as u8 });
+            out.bonds[b].push(Bond { other: a as u16, parity: value, z_prod, position: back.unwrap_or(0) as u8 });
             for (atom, parity) in [(a, p), (b, q)] {
                 if out.parity[atom] == 0 || (well(parity) && !well(out.parity[atom] as i32)) {
                     out.parity[atom] = parity as u8;
@@ -656,13 +670,25 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
     }
 }
 
+/// The last middle atom of a cumulene that starts at neighbour `k` of `a`.
+fn chain_end(atoms: &[Atom], a: usize, k: usize) -> usize {
+    let (mut before, mut at) = (a, atoms[a].neighbor[k] as usize);
+    for _ in 0..20 {
+        let b = &atoms[at];
+        if !(b.num_h == 0 && b.neighbor.len() == 2 && b.bond_type.iter().all(|&t| allowed_bond(t) == 2)) {
+            break;
+        }
+        let next = b.neighbor[usize::from(b.neighbor[0] as usize == before)] as usize;
+        (before, at) = (at, next);
+    }
+    before
+}
+
 /// `triple_prod_char`: the relative orientation of the two end planes of a cumulene with an even number of
 /// double bonds, from the two normals and the axis.
 fn chain_product(atoms: &[Atom], xyz: &[V3], a: usize, k: usize, one: &Half, b: usize, two: &Half) -> i32 {
     let near = atoms[a].neighbor[k] as usize;
-    let Some(back) = atoms[b].neighbor.iter().map(|&n| n as usize).find(|&n| atoms[b].bond_type[atoms[b].neighbor.iter().position(|&m| m as usize == n).unwrap()] & 0x0f == 2) else {
-        return 0;
-    };
+    let back = chain_end(atoms, a, k);
     let mut p = [
         one.normal.map(f64::from),
         {

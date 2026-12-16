@@ -12,7 +12,7 @@
 #   T <group> mobile=<n> neg=<n>       (members: the atoms with ep=<group>)
 #   CANON <taut pass 0|1> atoms=<n> groups=<n>   then the result of C's canonical numbering, in canonical order:
 #   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
-#   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>...,
+#   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>:<z_prod>:<position>...,
 #   per removed explicit H: RH <neighbour> <bond stereo> <isotope> x y z; STEREO/SC/SCI/SB: the final stereo tables
 # <i> and neighbours are 0-based positions in the component, <orig> is the 1-based input atom number.
 set -e
@@ -49,7 +49,8 @@ static void dump_geometry(int pass, const inp_ATOM *o, const sp_ATOM *sp, int nu
     {
         fprintf(stderr, "X %d %.17g %.17g %.17g p=%d", k, o[k].x, o[k].y, o[k].z, (int)sp[k].parity);
         for (m = 0; m < MAX_NUM_STEREO_BONDS && sp[k].stereo_bond_neighbor[m]; m++)
-            fprintf(stderr, " %d:%d", (int)sp[k].stereo_bond_neighbor[m] - 1, (int)sp[k].stereo_bond_parity[m]);
+            fprintf(stderr, " %d:%d:%d:%d", (int)sp[k].stereo_bond_neighbor[m] - 1, (int)sp[k].stereo_bond_parity[m],
+                (int)sp[k].stereo_bond_z_prod[m], (int)sp[k].stereo_bond_ord[m]);
         fprintf(stderr, "\n");
     }
     for (k = num_atoms; k < num_atoms + nrh; k++)

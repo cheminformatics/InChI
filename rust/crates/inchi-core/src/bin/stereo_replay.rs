@@ -3,7 +3,7 @@
 
 use inchi_core::norm::dump::{parse_atom, parse_number as num};
 use inchi_core::norm::Atom;
-use inchi_core::stereo::geom::{geometry, RemovedH};
+use inchi_core::stereo::geom::{geometry, Bond, RemovedH};
 use std::collections::BTreeMap;
 use std::io::BufRead;
 
@@ -12,7 +12,7 @@ struct Component {
     atoms: Vec<Atom>,
     xyz: Vec<[f64; 3]>,
     parity: Vec<u8>,
-    bonds: Vec<Vec<(u16, u8)>>,
+    bonds: Vec<Vec<Bond>>,
     removed: Vec<RemovedH>,
 }
 
@@ -39,10 +39,14 @@ fn main() {
                     continue;
                 }
                 let kind = if c.bonds[i].is_empty() && ours.bonds[i].is_empty() { "atom" } else { "bond" };
-                let class = if ours.bonds[i] == c.bonds[i] {
+                let ends = |b: &[Bond]| b.iter().map(|x| (x.other, x.parity)).collect::<Vec<_>>();
+                let class = if ends(&ours.bonds[i]) == ends(&c.bonds[i]) && ours.bonds[i] != c.bonds[i] {
+                    let z = ours.bonds[i].iter().zip(&c.bonds[i]).any(|(a, b)| a.z_prod != b.z_prod);
+                    format!("bond {}", if z { "z_prod" } else { "position" })
+                } else if ours.bonds[i] == c.bonds[i] {
                     format!("{kind} parity: C {} ours {}", c.parity[i], ours.parity[i])
                 } else {
-                    let v = |b: &[(u16, u8)]| b.iter().map(|x| x.1).collect::<Vec<_>>();
+                    let v = |b: &[Bond]| b.iter().map(|x| x.parity).collect::<Vec<_>>();
                     format!("bond list: C {:?} ours {:?}", v(&c.bonds[i]), v(&ours.bonds[i]))
                 };
                 let count = classes.entry(class.clone()).or_default();
@@ -74,7 +78,10 @@ fn main() {
                 "X" if pass1 => {
                     c.xyz.push([num(f[1]), num(f[2]), num(f[3])]);
                     c.parity.push(num::<u8>(f[4].strip_prefix("p=").unwrap()) & 7);
-                    c.bonds.push(f[5..].iter().map(|t| { let (n, v) = t.split_once(':').unwrap(); (num(n), num(v)) }).collect());
+                    c.bonds.push(f[5..].iter().map(|t| {
+                        let v: Vec<&str> = t.split(':').collect();
+                        Bond { other: num(v[0]), parity: num(v[1]), z_prod: num(v[2]), position: num(v[3]) }
+                    }).collect());
                 }
                 "RH" if pass1 => c.removed.push(RemovedH { host: num(f[0]), stereo: num(f[1]), isotope: num(f[2]), xyz: [num(f[3]), num(f[4]), num(f[5])] }),
                 _ => {}
