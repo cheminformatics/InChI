@@ -2,6 +2,8 @@
 //! developed against the per-component state dump of `scripts/build_norm_dump.sh`.
 //! The data layout follows `inp_ATOM` so that the C code can be translated function by function.
 
+pub mod atom_type;
+
 /// The `inp_ATOM` fields the normaliser reads or writes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Atom {
@@ -44,7 +46,8 @@ pub struct NormInfo {
     pub groups: Vec<TGroup>,
 }
 
-/// `mark_alt_bonds_and_taut_groups`, tautomeric pass. Nothing is ported yet: the atoms are left as they are.
-pub fn normalize(_atoms: &mut [Atom]) -> NormInfo {
+/// `mark_alt_bonds_and_taut_groups`, tautomeric pass. Ported so far: `mark_at_type`.
+pub fn normalize(atoms: &mut [Atom]) -> NormInfo {
+    atom_type::mark_at_type(atoms);
     NormInfo::default()
 }

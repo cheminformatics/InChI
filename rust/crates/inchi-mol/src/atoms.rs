@@ -86,7 +86,7 @@ pub struct InpAtoms {
 // ---------------------------------------------------------------- element helpers
 
 /// `is_el_a_metal`: note that C indexes `ElData[n + 1]` for every `n` (also for H).
-fn is_el_a_metal(n: u8) -> bool {
+pub fn is_el_a_metal(n: u8) -> bool {
     ELEMENTS.get(n as usize + 1).map_or(false, |e| e.el_type & (METAL | METAL2) != 0)
 }
 
@@ -121,7 +121,7 @@ fn get_el_valence(n: i32, charge: i32, val_num: i32) -> i32 {
 }
 
 /// `detect_unusual_el_valence`
-fn detect_unusual_el_valence(n: i32, charge: i32, radical: i32, bonds_valence: i32, num_h: i32, num_bonds: i32) -> i32 {
+pub fn detect_unusual_el_valence(n: i32, charge: i32, radical: i32, bonds_valence: i32, num_h: i32, num_bonds: i32) -> i32 {
     if num_bonds == 0 && num_h == 0 {
         return 0;
     }

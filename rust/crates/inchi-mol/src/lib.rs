@@ -7,7 +7,7 @@ mod lines;
 mod v2000;
 mod v3000;
 
-pub use atoms::{read_inp_atoms, AtomOptions, InpAtom, InpAtoms};
+pub use atoms::{detect_unusual_el_valence, is_el_a_metal, read_inp_atoms, AtomOptions, InpAtom, InpAtoms};
 pub use v3000::V3000;
 pub use v2000::{read_record, to_bytes, Atom, Bond, Header, Molecule, Options, Record, SdfReader};
 
