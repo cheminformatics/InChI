@@ -7,6 +7,7 @@ pub mod alt_bonds;
 pub mod bns;
 pub mod charge_groups;
 pub mod forbidden;
+pub mod protons;
 pub mod search;
 pub mod stereo_bonds;
 pub mod taut_groups;
@@ -53,16 +54,18 @@ pub struct NormInfo {
     pub groups: Vec<TGroup>,
 }
 
-/// `mark_alt_bonds_and_taut_groups`, tautomeric pass. Ported so far: atom types, the network, forbidden bonds,
-/// the initial flow adjustment, the alternating-bond test and the non-stereo marking.
-/// the charge groups.
-/// the 1,3 mobile-H groups.
-/// Missing: protons/charges, the ring tautomer patterns and salts.
+/// `mark_alt_bonds_and_taut_groups`, tautomeric pass: flow adjustment, simple (de)protonation, charge groups,
+/// alternating bonds, 1,3 mobile-H groups, non-stereo marking.
+/// Missing: the hard proton moves, the ring tautomer patterns and the salt passes.
 pub fn normalize(atoms: &mut [Atom]) -> NormInfo {
-    atom_type::mark_at_type(atoms);
+    let mut totals = atom_type::mark_at_type(atoms);
+    let mut info = NormInfo::default();
     let (mut net, _) = bns::init(atoms);
     forbidden::set_forbidden_edges(&mut net, atoms);
     alt_bonds::adjust_flow(&mut net, atoms);
+    if totals[atom_type::tot::NUM_CHARGES] != 0 {
+        protons::remove_protons_and_charges(atoms, &mut totals, &mut info);
+    }
     let base = net.clone();
     let mut charges = charge_groups::Search::default();
     charge_groups::mark_charge_groups(&mut charges, &mut net, atoms);
@@ -70,5 +73,6 @@ pub fn normalize(atoms: &mut [Atom]) -> NormInfo {
     let groups = taut_groups::run(&base, &mut net, &mut charges, atoms);
     alt_bonds::remove_marks(atoms);
     stereo_bonds::mark_non_stereo(atoms);
-    NormInfo { groups, ..NormInfo::default() }
+    info.groups = groups;
+    info
 }
