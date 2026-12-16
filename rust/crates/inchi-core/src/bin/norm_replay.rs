@@ -1,50 +1,13 @@
 //! Replay C's normaliser dump (`scripts/norm_dump.py`) through `inchi_core::norm` and compare per component.
 //! usage: norm_replay [-v] dump.txt...     (-v: show the first differing component of each class)
 
+use inchi_core::norm::dump::{parse_atom, parse_number as num};
 use inchi_core::norm::{normalize, Atom, NormInfo, TGroup};
 use std::collections::BTreeMap;
 use std::io::BufRead;
 
-fn num<T: std::str::FromStr>(s: &str) -> T {
-    s.parse().unwrap_or_else(|_| panic!("bad number {s:?}"))
-}
-
 fn list<T: std::str::FromStr>(s: &str) -> Vec<T> {
     s.split(',').map(num).collect()
-}
-
-/// `A <i> <orig> <el> key=value... <neighbour>:<type>:<stereo>...`
-fn parse_atom(line: &str) -> Atom {
-    let mut f = line.split(' ').skip(2);
-    let mut a = Atom { orig_at_number: num(f.next().unwrap()), elname: f.next().unwrap().to_string(), ..Atom::default() };
-    for t in f {
-        if let Some((key, v)) = t.split_once('=') {
-            match key {
-                "q" => a.charge = num(v),
-                "r" => a.radical = num(v),
-                "h" => a.num_h = num(v),
-                "iso" => a.num_iso_h.copy_from_slice(&list::<i8>(v)),
-                "ep" => a.endpoint = num(v),
-                "z" => a.el_number = num(v),
-                "cbv" => a.chem_bonds_valence = num(v),
-                "atw" => a.iso_atw_diff = num(v),
-                "fl" => a.c_flags = num(v),
-                "att" => a.at_type = num(v),
-                "cp" => a.c_point = num(v),
-                "ring" => {
-                    let r = list::<u16>(v);
-                    (a.cut_vertex, a.ring_system, a.atoms_in_ring_system, a.block_system) = (r[0] as i8, r[1], r[2], r[3]);
-                }
-                _ => panic!("unknown key {key}"),
-            }
-        } else {
-            let mut p = t.split(':');
-            a.neighbor.push(num(p.next().unwrap()));
-            a.bond_type.push(num(p.next().unwrap()));
-            a.bond_stereo.push(num(p.next().unwrap()));
-        }
-    }
-    a
 }
 
 #[derive(Default)]
