@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dump C's normalisation state for every record of an SDF and check that the instrumented binary writes the same
 InChI as the clean reference. usage: norm_dump.py <inchi-1> <inchi-1-dump> file.sdf out.txt [max_records]
-out.txt: per record a line 'R <index>' followed by the IN/OUT/A/T lines (format in build_norm_dump.sh)."""
+out.txt: per record a line 'R <index>' followed by the IN/OUT/A/T/CANON lines (format in build_norm_dump.sh)."""
 import sys, os, re, subprocess, tempfile, shutil, collections
 from concurrent.futures import ThreadPoolExecutor
 ref, dump, path, out = sys.argv[1:5]
@@ -20,7 +20,7 @@ def run(i):
         except FileNotFoundError:
             inchi = []
         res.append((p.returncode, inchi, p.stderr.decode('latin1')))
-    lines = [l for l in res[1][2].splitlines() if re.match(r'(IN|OUT|A|T|CHANGED) \d', l)]
+    lines = [l for l in res[1][2].splitlines() if re.match(r'(IN|OUT|A|T|CHANGED|CANON|ORD|SYM|CT|TCT) \d', l)]
     status = 'same' if res[0][:2] == res[1][:2] else 'DIFFERENT'
     return status, lines
 

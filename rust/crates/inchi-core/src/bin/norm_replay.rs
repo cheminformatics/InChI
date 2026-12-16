@@ -116,7 +116,7 @@ fn main() {
                     let value = |s: &str| num::<u16>(s.split_once('=').unwrap().1);
                     comp.info.groups.push(TGroup { id: num(f[0]), mobile: value(f[1]), negative: value(f[2]) });
                 }
-                "CHANGED" => {}
+                "CHANGED" | "CANON" | "ORD" | "SYM" | "CT" | "TCT" => {}
                 _ => panic!("unknown line {line:?}"),
             }
         }

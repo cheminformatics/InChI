@@ -91,6 +91,25 @@ fn in_small_ring(atoms: &[(Vec<(usize, u8)>, i32)], u: usize, v: usize) -> bool 
     false
 }
 
+/// The connection table and the mobile-group table of one normalised component, for comparison with C's
+/// (`canon_replay`). The groups are laid out as C's `LinearCTTautomer`: per group (endpoints, H, charges,
+/// endpoint numbers), then 0.
+pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Vec<u16>, Vec<u16>), Unsupported> {
+    let c = std::panic::catch_unwind(|| component(atoms, info)).unwrap_or(Err(Unsupported::Tautomer))?;
+    let mut groups = Vec::new();
+    let mut i = 1;
+    while i < c.tvec.len() {
+        let len = c.tvec[i] as usize;
+        groups.push(len as u16 - 2);
+        groups.extend(&c.tvec[i + 1..i + 1 + len]);
+        i += 1 + len;
+    }
+    if !groups.is_empty() {
+        groups.push(0);
+    }
+    Ok((c.ct, groups))
+}
+
 fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
@@ -236,9 +255,10 @@ fn lowest_labelling(
             }
         }
     }
-    // equally large groups one of which lies inside the range of the other: C's order is not reproduced (mcule #9999)
+    // equally large groups with several mobile H, one inside the range of the other: C may list the inner one first
+    // (mcule #9999); with one H it never did on the replayed components
     let nested = |a: &[u16], b: &[u16]| a.len() == b.len() && a.first() < b.first() && a.last() > b.last();
-    if best.1.iter().any(|a| best.1.iter().any(|b| nested(&a.1, &b.1))) {
+    if best.1.iter().any(|a| best.1.iter().any(|b| a.2 .0 >= 2 && b.2 .0 >= 2 && nested(&a.1, &b.1))) {
         return Err(Unsupported::Tautomer);
     }
     let mut tvec = Vec::new();

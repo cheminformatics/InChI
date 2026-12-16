@@ -10,6 +10,8 @@
 #   CHANGED <natoms> <inp_ATOM fields that the call modified>
 #   OUT <natoms> removed_protons=<n> removed_iso=<a,b,c> flags=<hex>     followed by A lines
 #   T <group> mobile=<n> neg=<n>       (members: the atoms with ep=<group>)
+#   CANON <taut pass 0|1> atoms=<n> groups=<n>   then the result of C's canonical numbering, in canonical order:
+#   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
 # <i> and neighbours are 0-based positions in the component, <orig> is the 1-based input atom number.
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -79,6 +81,27 @@ src = src.replace(after, after + r'''        if (getenv("NORM_DUMP"))
                 fprintf(stderr, "\n");
             }
         }
+''')
+anchor = '            pINChI_Aux->nCanonFlags = pCS->nCanonFlags;\n'
+assert src.count(anchor) == 1
+src = src.replace(anchor, anchor + r'''            if (getenv("NORM_DUMP"))
+            {
+                int k, ntg = (i ? num_at_tg : num_atoms) - num_atoms;
+                fprintf(stderr, "CANON %d atoms=%d groups=%d\n", i, num_atoms, ntg);
+                fprintf(stderr, "ORD %d", num_atoms);
+                for (k = 0; k < num_atoms; k++)
+                    fprintf(stderr, " %d", (int)out_norm_data[i]->at[pCS->nCanonOrd[k]].orig_at_number);
+                fprintf(stderr, "\nSYM %d", num_atoms);
+                for (k = 0; k < num_atoms; k++)
+                    fprintf(stderr, " %d", (int)pCS->nSymmRank[pCS->nCanonOrd[k]]);
+                fprintf(stderr, "\nCT %d", pCS->nLenLinearCTAtOnly);
+                for (k = 0; k < pCS->nLenLinearCTAtOnly; k++)
+                    fprintf(stderr, " %d", (int)pCS->LinearCT[k]);
+                fprintf(stderr, "\nTCT %d", pCS->nLenLinearCTTautomer);
+                for (k = 0; k < pCS->nLenLinearCTTautomer; k++)
+                    fprintf(stderr, " %d", (int)pCS->LinearCTTautomer[k]);
+                fprintf(stderr, "\n");
+            }
 ''')
 i = src.index('\nint  Create_INChI')
 src = src[:i] + helper + src[i:]

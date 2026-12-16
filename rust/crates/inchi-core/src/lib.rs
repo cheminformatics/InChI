@@ -7,7 +7,7 @@ pub mod layers;
 pub mod stereo;
 pub mod taut;
 mod from_norm;
-pub use from_norm::inchi_norm;
+pub use from_norm::{canonical_tables, inchi_norm};
 
 use inchi_data::ELEMENTS;
 use inchi_mol::InpAtom;
