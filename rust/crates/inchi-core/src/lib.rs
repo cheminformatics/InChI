@@ -1,6 +1,7 @@
 //! InChI generation pipeline (work in progress): currently single-component, uncharged,
 //! non-stereo, non-isotopic structures with the formula, `/c` and `/h` layers.
 
+pub mod norm;
 pub mod canon;
 pub mod layers;
 pub mod stereo;
