@@ -1,9 +1,9 @@
-//! The preparation of one structure for the normaliser, as far as ported: splitting into components
+//! The preparation of one structure for the normaliser, as far as ported: `fix_odd_things`, splitting into components
 //! (`MarkDisconnectedComponents`, `ExtractConnectedComponent`), folding terminal H into their neighbours
 //! (`remove_terminal_HDT`, `add_DT_to_num_H`) and `MarkRingSystemsInp`.
-//! Missing: `fix_odd_things`, salt and metal disconnection, `remove_ion_pairs`, `post_fix_odd_things`.
+//! Missing: salt and metal disconnection (and `remove_ion_pairs` after it), `post_fix_odd_things`.
 
-use super::Atom;
+use super::{odd, Atom};
 use inchi_mol::InpAtom;
 
 fn convert(a: &InpAtom) -> Atom {
@@ -26,7 +26,7 @@ fn convert(a: &InpAtom) -> Atom {
 }
 
 /// The components, largest first (ties in the order of their first atoms), each with its own atom numbering.
-fn components(atoms: &[InpAtom]) -> Vec<Vec<Atom>> {
+fn components(atoms: &[Atom]) -> Vec<Vec<Atom>> {
     let n = atoms.len();
     let mut seen = vec![false; n];
     let mut members = Vec::new();
@@ -39,7 +39,7 @@ fn components(atoms: &[InpAtom]) -> Vec<Vec<Atom>> {
         let mut i = 0;
         while i < list.len() {
             let a = &atoms[list[i]];
-            for &u in &a.neighbor[..a.valence as usize] {
+            for &u in &a.neighbor {
                 if !std::mem::replace(&mut seen[u as usize], true) {
                     list.push(u as usize);
                 }
@@ -59,7 +59,7 @@ fn components(atoms: &[InpAtom]) -> Vec<Vec<Atom>> {
             }
             m.iter()
                 .map(|&old| {
-                    let mut a = convert(&atoms[old]);
+                    let mut a = atoms[old].clone();
                     a.neighbor.iter_mut().for_each(|u| *u = number[*u as usize]);
                     a
                 })
@@ -206,7 +206,9 @@ fn mark_ring_systems(atoms: &mut [Atom]) {
 
 /// The components of a structure as the normaliser receives them.
 pub fn prepare(atoms: &[InpAtom]) -> Vec<Vec<Atom>> {
-    let mut list = components(atoms);
+    let mut whole: Vec<Atom> = atoms.iter().map(convert).collect();
+    odd::fix_odd_things(&mut whole);
+    let mut list = components(&whole);
     for c in &mut list {
         fold_hydrogens(c);
         mark_ring_systems(c);

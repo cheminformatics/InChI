@@ -18,12 +18,12 @@ fn bond(a: &Atom, k: usize) -> u8 {
     a.bond_type[k] & 0x0f
 }
 
-fn numh(a: &Atom) -> i32 {
+pub(crate) fn numh(a: &Atom) -> i32 {
     a.num_h as i32 + a.num_iso_h.iter().map(|&x| x as i32).sum::<i32>()
 }
 
 /// `get_el_valence(el, charge, 0)`
-fn std_valence(el: u8, charge: i8) -> i32 {
+pub(crate) fn std_valence(el: u8, charge: i8) -> i32 {
     let idx = if el > 1 { el as usize + 1 } else { 0 };
     match ELEMENTS.get(idx) {
         Some(e) if (-2..=2).contains(&charge) => e.c_valence[(charge + 2) as usize][0] as i32,
@@ -32,7 +32,7 @@ fn std_valence(el: u8, charge: i8) -> i32 {
 }
 
 /// `ion_el_group`
-fn group(el: u8) -> u8 {
+pub(crate) fn group(el: u8) -> u8 {
     match el {
         6 | 14 => C,
         7 | 15 | 33 | 51 => N,
@@ -41,23 +41,23 @@ fn group(el: u8) -> u8 {
     }
 }
 
-struct Mol<'a>(&'a [Atom]);
+pub(crate) struct Mol<'a>(pub(crate) &'a [Atom]);
 
 impl Mol<'_> {
-    fn nb(&self, i: usize, k: usize) -> usize {
+    pub(crate) fn nb(&self, i: usize, k: usize) -> usize {
         self.0[i].neighbor[k] as usize
     }
 
-    fn val(&self, i: usize) -> usize {
+    pub(crate) fn val(&self, i: usize) -> usize {
         self.0[i].neighbor.len()
     }
 
-    fn metal(&self, i: usize) -> bool {
+    pub(crate) fn metal(&self, i: usize) -> bool {
         is_el_a_metal(self.0[i].el_number)
     }
 
     /// `num_of_H`: implicit plus terminal explicit H
-    fn num_of_h(&self, i: usize) -> i32 {
+    pub(crate) fn num_of_h(&self, i: usize) -> i32 {
         numh(&self.0[i]) + (0..self.val(i)).filter(|&k| self.val(self.nb(i, k)) == 1 && self.0[self.nb(i, k)].el_number == H).count() as i32
     }
 
@@ -86,17 +86,17 @@ impl Mol<'_> {
     }
 
     /// `nNoMetalNumBonds`
-    fn num_bonds(&self, i: usize) -> usize {
+    pub(crate) fn num_bonds(&self, i: usize) -> usize {
         self.val(i) - self.metal_bonds(i).map_or(0, |m| m.0)
     }
 
     /// `nNoMetalBondsValence`
-    fn bonds_valence(&self, i: usize) -> i32 {
+    pub(crate) fn bonds_valence(&self, i: usize) -> i32 {
         self.0[i].chem_bonds_valence as i32 - self.metal_bonds(i).map_or(0, |m| m.1)
     }
 
     /// `nNoMetal(Other)NeighIndex(2)`: the first non-metal neighbour that is none of `not`
-    fn other_neighbor(&self, i: usize, not: &[usize]) -> Option<usize> {
+    pub(crate) fn other_neighbor(&self, i: usize, not: &[usize]) -> Option<usize> {
         (0..self.val(i)).find(|&k| !not.contains(&self.nb(i, k)) && !self.metal(self.nb(i, k)))
     }
 

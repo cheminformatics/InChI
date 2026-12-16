@@ -10,6 +10,7 @@ pub mod dump;
 pub mod forbidden;
 pub mod hard_protons;
 pub mod isotopic;
+pub mod odd;
 pub mod prep;
 pub mod protons;
 pub mod search;
