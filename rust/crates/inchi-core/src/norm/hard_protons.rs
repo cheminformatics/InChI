@@ -31,7 +31,7 @@ const KNOWN_ACIDIC: u16 = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::AT
 
 /// `bIsAtomTypeHard`
 pub(super) fn is_type(atoms: &[Atom], i: usize, types: u16, mask: u32) -> bool {
-    get_atom_charge_type(atoms, i, None, 0) & types != 0 && classify(atoms, i, true).mask.is_some_and(|m| m & mask != 0)
+    get_atom_charge_type(atoms, i, None, 0) & types != 0 && classify(atoms, i).mask.is_some_and(|m| m & mask != 0)
 }
 
 pub(super) const POS: (u16, u32) = (TYP_N, MSK_NP);

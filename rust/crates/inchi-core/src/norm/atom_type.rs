@@ -115,8 +115,7 @@ pub struct Classified {
 /// `GetAtomChargeType(atom, at_no, nAtTypeTotals, &mask, bSubtract)`; returns the `ATT_*` type.
 pub fn get_atom_charge_type(atoms: &[Atom], at_no: usize, totals: Option<&mut Totals>, subtract: i32) -> u16 {
     let delta: i32 = if subtract > 0 { -1 } else { 1 };
-    // the hard proton moves (subtract = 2 / -2) type an atom even next to another ion
-    let Classified { at_type, mask } = classify(atoms, at_no, subtract == 0 || subtract == 1);
+    let Classified { at_type, mask } = classify(atoms, at_no);
     let error = mask.is_some_and(|m| m & (1 << tot::ERRORS) != 0);
     if let (Some(t), Some(bits)) = (totals, mask) {
         let charge = atoms[at_no].charge as i32;
@@ -138,7 +137,7 @@ pub fn get_atom_charge_type(atoms: &[Atom], at_no: usize, totals: Option<&mut To
     if error { ATT_NONE } else { at_type }
 }
 
-pub(super) fn classify(atoms: &[Atom], at_no: usize, skip_adjacent_ions: bool) -> Classified {
+pub(super) fn classify(atoms: &[Atom], at_no: usize) -> Classified {
     let at = &atoms[at_no];
     let exit = Classified { at_type: ATT_NONE, mask: None };
     let done = |at_type: u16, bits: &[usize]| Classified { at_type, mask: Some(bits.iter().fold(0u32, |m, &b| m | 1 << b)) };
@@ -168,7 +167,7 @@ pub(super) fn classify(atoms: &[Atom], at_no: usize, skip_adjacent_ions: bool) -
         if nb.charge < -1 || nb.charge > 1 {
             return exit;
         }
-        if skip_adjacent_ions && nb.charge != 0 && at.charge != 0 {
+        if nb.charge != 0 && at.charge != 0 {
             return none(); // adjacent charges: no type, the charge is still counted
         }
         if unusual_valence(nb) {
