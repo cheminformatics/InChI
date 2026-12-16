@@ -3,6 +3,7 @@
 //! The data layout follows `inp_ATOM` so that the C code can be translated function by function.
 
 pub mod atom_type;
+pub mod bns;
 
 /// The `inp_ATOM` fields the normaliser reads or writes.
 #[derive(Clone, Debug, Default, PartialEq)]
