@@ -65,6 +65,9 @@ fn main() {
         let mut missing: Vec<Vec<u16>> = expected.iter().map(|c| key(c)).filter(|k| !keys.contains(k)).collect();
         missing.sort();
         missing.dedup();
+        if verbose && unproduced == 0 && !missing.is_empty() {
+            println!("first unproduced: record {index} {:?}\n  produced {:?}", missing, keys);
+        }
         unproduced += missing.len() as u64;
         for component in produced {
             total += 1;
