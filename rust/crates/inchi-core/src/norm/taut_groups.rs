@@ -23,14 +23,14 @@ const ALTERN: u8 = 4;
 const TAUTOM: u8 = 8;
 const ALT12NS: u8 = 9;
 
-struct Endpoint {
-    valence: i32,
-    donor: bool,
-    acceptor: bool,
+pub(super) struct Endpoint {
+    pub(super) valence: i32,
+    pub(super) donor: bool,
+    pub(super) acceptor: bool,
 }
 
 /// `nGetEndpointInfo`
-fn endpoint_info(atoms: &[Atom], i: usize) -> Option<Endpoint> {
+pub(super) fn endpoint_info(atoms: &[Atom], i: usize) -> Option<Endpoint> {
     let a = &atoms[i];
     if a.radical != 0 && a.radical != 1 {
         return None;

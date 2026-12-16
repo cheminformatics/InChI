@@ -86,13 +86,9 @@ fn main() {
         let mut record = String::new();
         let mut comp = Component::default();
         let mut in_output = false;
-        let mut finish = |comp: &mut Component, record: &str| {
-            let comp = std::mem::take(comp);
-            if !comp.complete {
-                return;
-            }
+        let mut run = |comp: Component, record: &str, isotopic: bool| {
             let mut atoms = comp.input.clone();
-            let info = normalize(&mut atoms);
+            let info = normalize(&mut atoms, isotopic);
             total += 1;
             c_unchanged += (comp.input == comp.output && comp.info == NormInfo::default()) as u64;
             match first_difference(&atoms, &comp.output, &info, &comp.info) {
@@ -112,16 +108,30 @@ fn main() {
                 }
             }
         };
+        let mut pending: Vec<Component> = Vec::new();
+        let finish = |comp: &mut Component, pending: &mut Vec<Component>| {
+            let comp = std::mem::take(comp);
+            if comp.complete {
+                pending.push(comp);
+            }
+        };
+        let mut flush = |pending: &mut Vec<Component>, record: &str| {
+            let isotopic = pending.iter().flat_map(|c| &c.input).any(|a| a.iso_atw_diff != 0 || a.num_iso_h.iter().any(|&x| x != 0));
+            for comp in pending.drain(..) {
+                run(comp, record, isotopic);
+            }
+        };
         for line in std::io::BufReader::new(file).lines() {
             let line = line.unwrap();
             let (tag, rest) = line.split_once(' ').unwrap_or((&line, ""));
             match tag {
                 "R" => {
-                    finish(&mut comp, &record);
+                    finish(&mut comp, &mut pending);
+                    flush(&mut pending, &record);
                     record = rest.to_string();
                 }
                 "IN" => {
-                    finish(&mut comp, &record);
+                    finish(&mut comp, &mut pending);
                     in_output = false;
                 }
                 "A" if in_output => comp.output.push(parse_atom(&line)),
@@ -147,7 +157,8 @@ fn main() {
                 _ => panic!("unknown line {line:?}"),
             }
         }
-        finish(&mut comp, &record);
+        finish(&mut comp, &mut pending);
+        flush(&mut pending, &record);
     }
     println!("{same} of {total} components identical to C ({:.2}%); C leaves {c_unchanged} unchanged", 100.0 * same as f64 / total.max(1) as f64);
     for (class, n) in classes {
