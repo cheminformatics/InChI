@@ -9,6 +9,7 @@ pub mod charge_groups;
 pub mod forbidden;
 pub mod search;
 pub mod stereo_bonds;
+pub mod taut_groups;
 
 /// The `inp_ATOM` fields the normaliser reads or writes.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,15 +56,19 @@ pub struct NormInfo {
 /// `mark_alt_bonds_and_taut_groups`, tautomeric pass. Ported so far: atom types, the network, forbidden bonds,
 /// the initial flow adjustment, the alternating-bond test and the non-stereo marking.
 /// the charge groups.
-/// Missing: protons/charges and tautomer groups.
+/// the 1,3 mobile-H groups.
+/// Missing: protons/charges, the ring tautomer patterns and salts.
 pub fn normalize(atoms: &mut [Atom]) -> NormInfo {
     atom_type::mark_at_type(atoms);
     let (mut net, _) = bns::init(atoms);
     forbidden::set_forbidden_edges(&mut net, atoms);
     alt_bonds::adjust_flow(&mut net, atoms);
-    charge_groups::mark_charge_groups(&mut net, atoms);
+    let base = net.clone();
+    let mut charges = charge_groups::Search::default();
+    charge_groups::mark_charge_groups(&mut charges, &mut net, atoms);
     alt_bonds::test_and_mark(&mut net, atoms);
+    let groups = taut_groups::run(&base, &mut net, &mut charges, atoms);
     alt_bonds::remove_marks(atoms);
     stereo_bonds::mark_non_stereo(atoms);
-    NormInfo::default()
+    NormInfo { groups, ..NormInfo::default() }
 }

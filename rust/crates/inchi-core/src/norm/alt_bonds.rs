@@ -145,7 +145,7 @@ fn min_flow(bns: &Bns, iedge: usize) -> i32 {
 /// `bSetFlowToCheckOneBond`: take the bond out of the network with order `flow + 1` fixed. Returns the number of
 /// "dots" (unsatisfied valences) that the search has to pair up again and the edges touched, the bond first;
 /// `None` if that order is impossible.
-fn set_flow_to_check(bns: &mut Bns, iedge: usize, flow: i32) -> Option<(i32, Vec<usize>)> {
+pub(super) fn set_flow_to_check(bns: &mut Bns, iedge: usize, flow: i32) -> Option<(i32, Vec<usize>)> {
     let e = &bns.edge[iedge];
     let (f12, v1, v2) = (e.flow, e.neighbor1, e.other(e.neighbor1));
     let mut touched = vec![iedge];

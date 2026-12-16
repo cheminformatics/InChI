@@ -66,7 +66,7 @@ pub struct Bns {
     pub tot_st_flow: i32,
 }
 
-fn is_centerpoint_elem(el: u8) -> bool {
+pub(super) fn is_centerpoint_elem(el: u8) -> bool {
     // C N P S I As Sb Se Te Cl Br
     matches!(el, 6 | 7 | 15 | 16 | 53 | 33 | 51 | 34 | 52 | 17 | 35)
 }
