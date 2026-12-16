@@ -101,6 +101,12 @@ fn main() {
                     let n = classes.entry(class).or_default();
                     if verbose && *n == 0 {
                         println!("first {class}: {path} record {record}\n  in  {:?}\n  C   {:?} {:?}", comp.input, comp.output, comp.info);
+                        // only the atoms that differ
+                        for (i, (x, y)) in atoms.iter().zip(&comp.output).enumerate() {
+                            if x != y {
+                                println!("  atom {i}: in {:?}\n          C  {y:?}\n          R  {x:?}", comp.input[i]);
+                            }
+                        }
                     }
                     *n += 1;
                 }
