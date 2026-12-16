@@ -2,13 +2,15 @@
 //! `RegisterEndPoints`, `SetTautomericBonds` (ichitaut.c), the tautomer mode of `bExistsAltPath`,
 //! `AddTGroups2BnStruct` and the main cycle of `mark_alt_bonds_and_taut_groups` (ichi_bns.c).
 //!
-//! Missing: the ring patterns (4-pyridinol, pyrazole, 5- and 7-membered rings) and the salt passes.
+//! The ring patterns are in `rings`. Missing: the salt passes.
 
 use super::alt_bonds::{self, set_flow_to_check};
 use super::bns::{get_endpoint_valence, is_centerpoint_elem, Bns, Edge, Vertex};
 use super::charge_groups::{self, add_probe, charge_type, H_ACCEPT, H_DONOR};
 use super::search;
 use super::{Atom, TGroup};
+
+mod rings;
 
 const VERT_ENDPOINT: u16 = 0x0002;
 const VERT_TGROUP: u16 = 0x0004;
@@ -398,7 +400,7 @@ impl State<'_> {
         self.net.edge[self.net.vert[i].iedge[k]].forbidden == 0
     }
 
-    /// `MarkTautomerGroups`, 1,3 shifts `M=Q-ZH` <-> `MH-Q=Z`. Returns the number of changes.
+    /// `MarkTautomerGroups`: 1,3 shifts `M=Q-ZH` <-> `MH-Q=Z`, else the ring patterns. Returns the number of changes.
     fn mark(&mut self, atoms: &mut [Atom]) -> usize {
         let mut changes = 0;
         for i in 0..atoms.len() {
@@ -458,6 +460,9 @@ impl State<'_> {
                 }
                 changes += (set_tautomeric_bonds(atoms, &bonds) > 0) as usize;
             }
+        }
+        if changes == 0 {
+            changes = self.mark_rings(atoms);
         }
         changes
     }
