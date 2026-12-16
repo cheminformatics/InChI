@@ -15,7 +15,7 @@ import argparse, math, os, random, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-C_EXE = os.path.join(ROOT, 'build-test', 'bin', 'inchi-1')
+C_EXE = os.path.join(ROOT, 'build-std', 'bin', 'inchi-1')  # released Standard InChI (scripts/build_std_oracle.sh)
 R_EXE = os.environ.get('RUST_INCHI', os.path.join(ROOT, 'rust', 'target', 'release', 'inchi-simple'))
 
 

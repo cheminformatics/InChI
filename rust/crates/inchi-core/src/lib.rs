@@ -48,6 +48,10 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
     }
+    // C perceives all bonds of a large alternating ring as stereogenic, whatever Kekule form is drawn (not ported)
+    if !ignore_stereo && has_large_alternating_ring(atoms_in) {
+        return Err(Unsupported::Stereo);
+    }
     // a neutral carbon with four neighbours (implicit H included) cannot take part in an aromatic ring: C rejects it
     if atoms_in.iter().any(|a| a.el_number == 6 && a.charge == 0 && a.valence as i32 + a.num_h as i32 >= 4 && (0..a.valence as usize).any(|k| a.bond_type[k] == 4)) {
         return Err(Unsupported::OddBond);
@@ -58,10 +62,10 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
     }
     taut::HAS_HALIDE.store(atoms_in.iter().any(|x| x.charge == -1 && x.valence == 0 && matches!(x.el_number, 9 | 17 | 35 | 53)), std::sync::atomic::Ordering::Relaxed);
     // an alkali metal drawn with a single covalent bond is an ion pair for C: the bond is cut, the neighbour becomes an anion
-    if atoms_in.iter().any(|a| matches!(a.el_number, 3 | 11 | 19 | 37 | 55) && a.valence == 1 && a.charge == 0 && a.bond_type[0] == 1 && (matches!(a.el_number, 19 | 37 | 55) || atoms_in[a.neighbor[0] as usize].el_number != 6)) {
+    if atoms_in.iter().any(|a| matches!(a.el_number, 3 | 11 | 19 | 37 | 55) && a.valence == 1 && a.charge == 0 && a.bond_type[0] == 1 && atoms_in[a.neighbor[0] as usize].el_number != 6) {
         let mut v2: Vec<InpAtom> = atoms_in.to_vec();
         for m in 0..v2.len() {
-            if !(matches!(v2[m].el_number, 3 | 11 | 19 | 37 | 55) && v2[m].valence == 1 && v2[m].charge == 0 && v2[m].bond_type[0] == 1 && (matches!(v2[m].el_number, 19 | 37 | 55) || v2[v2[m].neighbor[0] as usize].el_number != 6)) {
+            if !(matches!(v2[m].el_number, 3 | 11 | 19 | 37 | 55) && v2[m].valence == 1 && v2[m].charge == 0 && v2[m].bond_type[0] == 1 && v2[v2[m].neighbor[0] as usize].el_number != 6) {
                 continue;
             }
             let nb = v2[m].neighbor[0] as usize;
@@ -557,7 +561,10 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         if a.bond_type[..v].iter().any(|&b| b == 9) {
             return Err(Unsupported::OddBond);
         }
-        if ELEMENTS.get(a.el_number as usize + 1).map_or(false, |e| e.el_type != 0) && !(matches!(a.el_number, 13 | 31 | 49 | 50 | 51 | 81 | 82 | 83) || (matches!(a.el_number, 3 | 11 | 19 | 37 | 55) && a.valence == 0 && a.charge == 1) || ((matches!(a.el_number, 3 | 11 | 12 | 20 | 26 | 30 | 38 | 56 | 80) || ((0..a.valence as usize).all(|k| atoms_in[a.neighbor[k] as usize].el_number == 6))) && a.valence >= 1 && a.charge == 0 && !atoms_in.iter().any(|x| x.charge != 0))) /* covalently bonded main-group metals: ordinary atoms of a Molecular Inorganics InChI */ {
+        // Standard InChI disconnects bonds to metals (not ported yet) and adds implicit H to bare metals: only alkali cations
+        if ELEMENTS.get(a.el_number as usize + 1).map_or(false, |e| e.el_type != 0)
+            && !(a.valence == 0 && a.num_h == 0 && matches!(a.el_number, 3 | 11 | 19 | 37 | 55) && a.charge == 1)
+        {
             return Err(Unsupported::Metal);
         }
     }
@@ -2065,7 +2072,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
     }
     built.sort_by(compare_components);
 
-    let mut s = String::from(if atoms_in.iter().any(|a| matches!(a.el_number, 3 | 11 | 19 | 37 | 55) || matches!(a.el_number, 13 | 31 | 49 | 50 | 51 | 81 | 82 | 83) || ((matches!(a.el_number, 3 | 11 | 12 | 20 | 26 | 30 | 38 | 56 | 80) || ((0..a.valence as usize).all(|k| atoms_in[a.neighbor[k] as usize].el_number == 6))) && ELEMENTS.get(a.el_number as usize + 1).map_or(false, |e| e.el_type != 0) && a.valence >= 1 && a.charge == 0)) { "InChI=1BB/" } else { "InChI=1S/" });
+    let mut s = String::from("InChI=1S/");
     // formula
     let mut groups: Vec<(usize, &Component)> = Vec::new();
     for c in &built {
@@ -2295,6 +2302,61 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
 /// form with one more bond order in each pair (checked against C on 3,900 corpus records). N+/O- pairs, hydrogen
 /// and boron behave differently and are left alone. `None` when the rule does not apply.
 /// Sum of the charges in the connected component of `start`.
+/// A double bond whose smallest ring has 8 or more atoms and which lies on a cycle of alternating single/double bonds.
+fn has_large_alternating_ring(at: &[InpAtom]) -> bool {
+    let nb = |a: usize| (0..at[a].valence as usize).map(move |k| (at[a].neighbor[k] as usize, at[a].bond_type[k]));
+    for u in 0..at.len() {
+        for (v, t) in nb(u) {
+            if t != 2 || v < u {
+                continue;
+            }
+            // shortest way back from v to u without the double bond itself
+            let mut dist = vec![usize::MAX; at.len()];
+            dist[v] = 0;
+            let mut queue = std::collections::VecDeque::from([v]);
+            while let Some(a) = queue.pop_front() {
+                for (b, _) in nb(a) {
+                    if dist[b] == usize::MAX && !(a == v && b == u) {
+                        dist[b] = dist[a] + 1;
+                        queue.push_back(b);
+                    }
+                }
+            }
+            if dist[u] == usize::MAX || dist[u] + 1 < 8 {
+                continue;
+            }
+            // alternating path v -1- x =2= y -1- ... -1- u
+            let mut used = vec![false; at.len()];
+            used[v] = true;
+            let mut stack = vec![(v, 0usize)];
+            let mut steps = 0;
+            while let Some(&(a, next)) = stack.last() {
+                let want = if stack.len() % 2 == 1 { 1 } else { 2 };
+                let found = nb(a).enumerate().skip(next).find(|&(_, (b, t))| t == want && !used[b] && !(a == v && b == u));
+                let Some((k, (b, _))) = found else {
+                    used[a] = false;
+                    stack.pop();
+                    continue;
+                };
+                stack.last_mut().unwrap().1 = k + 1;
+                if b == u {
+                    if want == 1 {
+                        return true;
+                    }
+                    continue;
+                }
+                steps += 1;
+                if steps > 10_000 {
+                    return true; // search budget: decline
+                }
+                used[b] = true;
+                stack.push((b, 0));
+            }
+        }
+    }
+    false
+}
+
 fn comp_charge_sum(atoms_in: &[InpAtom], start: usize) -> (i32, usize) {
     let mut seen = vec![false; atoms_in.len()];
     let mut st = vec![start];
