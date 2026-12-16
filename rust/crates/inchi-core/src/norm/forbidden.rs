@@ -34,7 +34,8 @@ pub(crate) fn std_valence(el: u8, charge: i8) -> i32 {
 /// `ion_el_group`
 pub(crate) fn group(el: u8) -> u8 {
     match el {
-        6 | 14 => C,
+        // Si is left out, as in the released build (FIX_REM_ION_PAIRS_Si_BUG is 0)
+        6 => C,
         7 | 15 | 33 | 51 => N,
         8 | 16 | 34 | 52 => O,
         _ => 0,
