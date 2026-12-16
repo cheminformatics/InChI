@@ -129,17 +129,27 @@ pub(super) fn salt_thiol(atoms: &[Atom], i: usize) -> Option<bool> {
     }
 }
 
-fn exchangeable(atoms: &[Atom], i: usize, groups: &[TGroup]) -> bool {
+const ACIDS: u16 = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO;
+
+/// `bHasAcidicHydrogen`
+pub(super) fn acidic_h(atoms: &[Atom], i: usize) -> bool {
     let a = &atoms[i];
-    let ty = || get_atom_charge_type(atoms, i, None, 0);
-    let acids = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_HAL_ACID;
-    let anions = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_OH_MINUS | t::ATT_HAL_ANION | t::ATT_NP_MINUS_V23;
+    a.charge == 0 && a.num_h != 0 && get_atom_charge_type(atoms, i, None, 0) & (ACIDS | t::ATT_HAL_ACID) != 0
+}
+
+/// `bHasAcidicMinus`
+pub(super) fn acidic_minus(atoms: &[Atom], i: usize) -> bool {
+    atoms[i].charge == -1 && get_atom_charge_type(atoms, i, None, 0) & (ACIDS | t::ATT_OH_MINUS | t::ATT_HAL_ANION | t::ATT_NP_MINUS_V23) != 0
+}
+
+fn exchangeable(atoms: &[Atom], i: usize, groups: &[TGroup]) -> bool {
     salt_oxygen(atoms, i, groups).is_some()
         || salt_endpoint(atoms, i, groups, true).is_some()
         || salt_thiol(atoms, i).is_some()
-        || (a.charge == 0 && a.num_h != 0 && ty() & acids != 0)
-        || (a.charge == -1 && ty() & anions != 0)
-        || (a.num_h != 0 && ty() & t::ATT_ATOM_N != 0)
+        || acidic_h(atoms, i)
+        || acidic_minus(atoms, i)
+        // `bHasOtherExchangableH`
+        || (atoms[i].num_h != 0 && get_atom_charge_type(atoms, i, None, 0) & t::ATT_ATOM_N != 0)
 }
 
 /// `MakeIsotopicHGroup`, run when anything in the structure (not only this component) is isotopic: flag the atoms that may carry an isotopic H.

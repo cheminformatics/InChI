@@ -133,6 +133,13 @@ fn alt_path(bns: &Bns, atoms: &mut [Atom], double: usize, single: usize) -> Opti
     if ret <= 0 || 2 * ret < dots {
         return None;
     }
+    let changed = mark_path_bonds(&net, atoms);
+    Some(PathTest { changed, delta: 2 * ret - dots })
+}
+
+/// `SetBondsFromBnStructFlow` in the alternating-bond mode: mark the bonds whose flow the search changed.
+/// Returns whether any bond type changed.
+pub(super) fn mark_path_bonds(net: &Bns, atoms: &mut [Atom]) -> bool {
     let mut changed = false;
     for edge in &net.edge {
         let (v1, v2) = (edge.neighbor1, edge.other(edge.neighbor1));
@@ -145,7 +152,7 @@ fn alt_path(bns: &Bns, atoms: &mut [Atom], double: usize, single: usize) -> Opti
         atoms[v1].bond_type[k1] = t;
         atoms[v2].bond_type[k2] = t;
     }
-    Some(PathTest { changed, delta: 2 * ret - dots })
+    changed
 }
 
 /// `RegisterCPoints`: put the two atoms into one charge group.

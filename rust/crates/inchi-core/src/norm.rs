@@ -57,7 +57,7 @@ pub struct NormInfo {
 
 /// `mark_alt_bonds_and_taut_groups`, tautomeric pass: flow adjustment, simple (de)protonation, charge groups,
 /// alternating bonds, 1,3 mobile-H groups, non-stereo marking.
-/// Missing: the hard proton moves and the salt passes.
+/// Missing: the hard proton moves.
 /// `isotopic`: some atom or H of the whole structure is isotopic.
 pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     let mut totals = atom_type::mark_at_type(atoms);

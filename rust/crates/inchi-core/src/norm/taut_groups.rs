@@ -2,7 +2,7 @@
 //! `RegisterEndPoints`, `SetTautomericBonds` (ichitaut.c), the tautomer mode of `bExistsAltPath`,
 //! `AddTGroups2BnStruct` and the main cycle of `mark_alt_bonds_and_taut_groups` (ichi_bns.c).
 //!
-//! The ring patterns are in `rings`. Missing: the salt passes.
+//! The ring patterns are in `rings`, the salt passes in `salts`.
 
 use super::alt_bonds::{self, set_flow_to_check};
 use super::bns::{get_endpoint_valence, is_centerpoint_elem, Bns, Edge, Vertex};
@@ -11,6 +11,7 @@ use super::search;
 use super::{Atom, TGroup};
 
 mod rings;
+mod salts;
 
 const VERT_ENDPOINT: u16 = 0x0002;
 const VERT_TGROUP: u16 = 0x0004;
@@ -488,22 +489,51 @@ fn set_tautomeric_bonds(atoms: &mut [Atom], bonds: &[(usize, usize)]) -> usize {
 }
 
 /// The main cycle: find mobile-H groups, redo the charge groups and the alternating-bond test with them in the
-/// network, until nothing new appears.
+/// network, look for salt-type exchanges, until nothing new appears; then merge the salt groups.
 pub(super) fn run(base: &Bns, net: &mut Bns, charges: &mut charge_groups::Search, atoms: &mut [Atom]) -> Vec<TGroup> {
     let mut state = State { base, net, charges, groups: Vec::new() };
+    let mut first_pass = salts::FirstPass::default();
+    // `salt_pairs`: the single exchanges are exhausted, from now on try pairs
+    let (mut salt_found, mut salt_pairs, mut salt_passes) = (false, false, 0);
     loop {
-        let mut found = false;
-        while state.mark(atoms) > 0 {
-            found = true;
+        let mut charge_changes = 0;
+        loop {
+            let mut found = false;
+            while state.mark(atoms) > 0 {
+                found = true;
+            }
+            if found || salt_found {
+                state.rebuild(atoms);
+                loop {
+                    let n = state.charges.mark(state.net, atoms);
+                    charge_changes += n;
+                    if n == 0 {
+                        break;
+                    }
+                    state.rebuild(atoms);
+                }
+                alt_bonds::test_and_mark(state.net, atoms);
+            }
+            salt_found = false;
+            if !found {
+                break;
+            }
         }
-        if !found {
+        if charge_changes == 0 && salt_passes != 0 && salt_pairs {
             break;
         }
-        state.rebuild(atoms);
-        while state.charges.mark(state.net, atoms) > 0 {
-            state.rebuild(atoms);
+        if !salt_pairs {
+            salt_found = state.mark_salts(&mut first_pass, atoms) > 0;
+            salt_pairs = !salt_found;
         }
-        alt_bonds::test_and_mark(state.net, atoms);
+        if salt_pairs {
+            salt_found = state.mark_salt_pairs(atoms);
+        }
+        salt_passes += 1;
+        if !salt_found {
+            break;
+        }
     }
+    state.merge_salts(atoms);
     state.groups.iter().map(|g| TGroup { id: g.number as _, mobile: g.num[0] as _, negative: g.num[1] as _ }).collect()
 }
