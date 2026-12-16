@@ -5,9 +5,10 @@ pub mod norm;
 pub mod canon;
 pub mod layers;
 pub mod stereo;
+pub mod canon_stereo;
 pub mod taut;
 mod from_norm;
-pub use from_norm::{canonical_tables, inchi_norm, CanonicalTables};
+pub use from_norm::{canonical_stereo_of, canonical_tables, inchi_norm, CanonicalTables};
 
 use inchi_data::ELEMENTS;
 use inchi_mol::InpAtom;

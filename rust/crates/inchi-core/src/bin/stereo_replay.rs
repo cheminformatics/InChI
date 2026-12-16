@@ -2,7 +2,9 @@
 //! drawing and compare the parities of atoms without stereo bonds. usage: stereo_replay [-v] dump.txt...
 
 use inchi_core::norm::dump::{parse_atom, parse_number as num};
-use inchi_core::norm::Atom;
+use inchi_core::norm::{Atom, NormInfo, TGroup};
+use inchi_core::canonical_stereo_of;
+use inchi_core::canon_stereo::Descriptors;
 use inchi_core::stereo::geom::{geometry, Bond, RemovedH};
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -14,6 +16,18 @@ struct Component {
     parity: Vec<u8>,
     bonds: Vec<Vec<Bond>>,
     removed: Vec<RemovedH>,
+    info: NormInfo,
+    table: Descriptors,
+    inverted: Descriptors,
+    inversion: i8,
+    complete: bool,
+}
+
+fn pairs(f: &[&str]) -> Vec<(u16, u8)> {
+    f[1..].iter().map(|t| {
+        let (a, b) = t.split_once(':').unwrap();
+        (num(a), num(b))
+    }).collect()
 }
 
 fn main() {
@@ -24,6 +38,8 @@ fn main() {
     }
     let (mut total, mut same, mut centres) = (0u64, 0u64, 0u64);
     let mut classes: BTreeMap<String, u64> = BTreeMap::new();
+    let (mut components, mut agreed, mut stereo_components, mut stereo_agreed) = (0u64, 0u64, 0u64, 0u64);
+    let mut table_classes: BTreeMap<String, u64> = BTreeMap::new();
     for path in &args {
         let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let mut c = Component::default();
@@ -31,6 +47,32 @@ fn main() {
         let mut finish = |c: &mut Component, record: &str| {
             let c = std::mem::take(c);
             let ours = geometry(&c.atoms, &c.xyz, &c.removed);
+            if c.complete {
+                components += 1;
+                let class = match canonical_stereo_of(&c.atoms, &c.info, &ours) {
+                    Ok(s) if s.listed.bonds != c.table.bonds => "bond table".to_string(),
+                    Ok(s) if s.listed.centres != c.table.centres => "centre table".to_string(),
+                    Ok(s) if !c.table.centres.is_empty() && s.other != c.inverted => "inverted table".to_string(),
+                    Ok(s) if !c.table.centres.is_empty() && s.inverted_is_lower != c.inversion => format!("inversion: C {} ours {}", c.inversion, s.inverted_is_lower),
+                    Ok(_) => String::new(),
+                    Err(e) => format!("declined: {e:?}"),
+                };
+                let listed = !c.table.bonds.is_empty() || !c.table.centres.is_empty();
+                stereo_components += u64::from(listed);
+                if class.is_empty() {
+                    agreed += 1;
+                    stereo_agreed += u64::from(listed);
+                } else {
+                    let count = table_classes.entry(class.clone()).or_default();
+                    if verbose && *count == 0 {
+                        println!("first {class}: {path} record {record}\n  C {:?} inverted {:?}\n  R {:?}", c.table, c.inverted, canonical_stereo_of(&c.atoms, &c.info, &ours));
+                        for (i, a) in c.atoms.iter().enumerate() {
+                            println!("    {i} {} q={} h={} ep={} nb={:?} types={:?} parity={} bonds={:?}", a.elname, a.charge, a.num_h, a.endpoint, a.neighbor, a.bond_type, c.parity[i], ours.bonds[i].iter().map(|b| (b.other, b.parity, b.z_prod)).collect::<Vec<_>>());
+                        }
+                    }
+                    *count += 1;
+                }
+            }
             for i in 0..c.parity.len() {
                 total += 1;
                 centres += u64::from(c.parity[i] != 0);
@@ -72,9 +114,29 @@ fn main() {
                 "OUT" => {
                     output = true;
                     c.atoms.clear();
+                    c.info = NormInfo::default();
                 }
                 "A" if output => c.atoms.push(parse_atom(&line)),
                 "GEOM" => pass1 = f[0] == "1",
+                "T" => {
+                    let value = |s: &str| num::<u16>(s.split_once('=').unwrap().1);
+                    c.info.groups.push(TGroup { id: num(f[0]), mobile: value(f[1]), negative: value(f[2]) });
+                }
+                "STEREO" if pass1 => {
+                    c.inversion = num::<i8>(f[1].strip_prefix("inv=").unwrap()).signum();
+                    c.complete = true;
+                }
+                // a component without any stereo table has no STEREO line: it is complete once C's numbering is read
+                "TCT" if pass1 => c.complete = true,
+                "SC" if pass1 => c.table.centres = pairs(&f),
+                "SCI" if pass1 => c.inverted.centres = pairs(&f),
+                "SB" if pass1 => {
+                    c.table.bonds = f[1..].iter().map(|t| {
+                        let v: Vec<&str> = t.split(':').collect();
+                        (num(v[0]), num(v[1]), num(v[2]))
+                    }).collect();
+                    c.inverted.bonds = c.table.bonds.clone();
+                }
                 "X" if pass1 => {
                     c.xyz.push([num(f[1]), num(f[2]), num(f[3])]);
                     c.parity.push(num::<u8>(f[4].strip_prefix("p=").unwrap()) & 7);
@@ -91,6 +153,10 @@ fn main() {
     }
     println!("{same} of {total} atoms with C's parity and stereo bonds; C gives {centres} a parity");
     for (class, count) in classes {
+        println!("  {class}: {count}");
+    }
+    println!("{agreed} of {components} components with C's stereo tables; {stereo_agreed} of {stereo_components} that list stereo");
+    for (class, count) in table_classes {
         println!("  {class}: {count}");
     }
 }

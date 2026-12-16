@@ -117,6 +117,46 @@ pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<C
     Ok(CanonicalTables { connections: c.ct, groups, symmetry })
 }
 
+/// The stereo descriptors of one normalised component, for comparison with C's (`stereo_replay`).
+pub fn canonical_stereo_of(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+    let checked = std::panic::catch_unwind(|| {
+        let l = labelling(atoms, info)?.0;
+        let m = atoms.len();
+        // every numbering equivalent to the chosen one, as numbers per atom
+        let mut group: Vec<Vec<usize>> = vec![(0..m).collect()];
+        let mut seen: std::collections::HashSet<Vec<usize>> = group.iter().cloned().collect();
+        let mut i = 0;
+        while i < group.len() {
+            for g in &l.stabilizer {
+                let next: Vec<usize> = group[i].iter().map(|&r| g[r]).collect();
+                if seen.insert(next.clone()) {
+                    if group.len() >= 2000 {
+                        return Err(Unsupported::TooSymmetric);
+                    }
+                    group.push(next);
+                }
+            }
+            i += 1;
+        }
+        let numberings: Vec<Vec<u16>> = group
+            .iter()
+            .map(|k| {
+                let mut rank = vec![0u16; m];
+                for r in 0..m {
+                    rank[l.atom_at[k[r]]] = r as u16 + 1;
+                }
+                rank
+            })
+            .collect();
+        let mut class = vec![0u16; m];
+        for r in 0..m {
+            class[l.atom_at[r]] = l.symmetry[r];
+        }
+        Ok(crate::canon_stereo::canonical_stereo(atoms, geometry, &class, &numberings))
+    });
+    checked.unwrap_or(Err(Unsupported::Stereo))
+}
+
 fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
@@ -149,7 +189,7 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     Ok(if nothing { s.replacen("//p", "/p", 1) } else { s })
 }
 
-fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, Vec<u16>), Unsupported> {
+fn labelling(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
     let m = atoms.len();
     let cadj: Vec<Vec<usize>> = atoms.iter().map(|a| a.neighbor.iter().map(|&n| n as usize).collect()).collect();
     // element ranks: C first, then alphabetically, but H atoms of the skeleton after everything
@@ -176,7 +216,12 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         .collect();
     let member: Vec<usize> = atoms.iter().map(|a| groups.iter().position(|(g, _)| g.id == a.endpoint).unwrap_or(usize::MAX)).collect();
     let shape: Vec<(u16, u16)> = groups.iter().map(|(g, _)| (g.mobile - g.negative, g.negative)).collect();
-    let Labelling { rank, order, h, tvec, symmetry } = lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape)?;
+    Ok((lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape)?, cadj))
+}
+
+fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, Vec<u16>), Unsupported> {
+    let m = atoms.len();
+    let (Labelling { rank, order, h, tvec, symmetry, .. }, cadj) = labelling(atoms, info)?;
     let total_h: i32 = atoms.iter().map(|a| a.num_h as i32).sum();
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for a in atoms {
@@ -225,6 +270,10 @@ struct Labelling {
     tvec: Vec<u16>,
     /// per canonical position, the lowest equivalent one
     symmetry: Vec<u16>,
+    /// the atom at each canonical position
+    atom_at: Vec<usize>,
+    /// generators of the symmetries of the chosen numbering, as permutations of positions
+    stabilizer: Vec<Vec<usize>>,
 }
 
 /// Of the labellings equivalent to `bare`, the one with the lowest H layer and then the lowest mobile groups.
@@ -287,12 +336,22 @@ fn lowest_labelling(
         }
         x
     }
+    let mut keeping = std::collections::BTreeSet::new();
     let mut i = 0;
     while i < states.len() {
         for g in &moves {
             let next = named(g.iter().map(|&r| states[i][r]).collect());
             let perm: Vec<usize> = g.iter().map(|&r| perms[i][r]).collect();
             if let Some(&t) = seen.get(&next) {
+                // perm and perms[t] lead to the same state: perm after the inverse of perms[t] keeps the start
+                let mut inverse = vec![0; m];
+                for r in 0..m {
+                    inverse[perms[t][r]] = r;
+                }
+                let h: Vec<usize> = (0..m).map(|s| perm[inverse[s]]).collect();
+                if h.iter().enumerate().any(|(r, &s)| r != s) && keeping.len() < 200 {
+                    keeping.insert(h);
+                }
                 for r in 0..m {
                     let (a, b) = (root(&mut orbit, perms[t][r]), root(&mut orbit, perm[r]));
                     orbit[a] = b;
@@ -337,5 +396,14 @@ fn lowest_labelling(
         }
     }
     let h = best.0.iter().map(|&code| if code == canon::EMPTY_H_NUMBER { 0 } else { (code - canon::BASE_H_NUMBER) as i32 }).collect();
-    Ok(Labelling { rank: bare.canon_rank.clone(), order: bare.order.iter().take(m).copied().collect(), h, tvec, symmetry })
+    // the same symmetries seen from the chosen numbering
+    let chosen = &perms[best_at];
+    let mut back = vec![0; m];
+    for r in 0..m {
+        back[chosen[r]] = r;
+    }
+    let stabilizer = keeping.iter().map(|h| (0..m).map(|r| back[h[chosen[r]]]).collect()).collect();
+    let order: Vec<usize> = bare.order.iter().take(m).copied().collect();
+    let atom_at = (0..m).map(|r| order[chosen[r]]).collect();
+    Ok(Labelling { rank: bare.canon_rank.clone(), order, h, tvec, symmetry, atom_at, stabilizer })
 }
