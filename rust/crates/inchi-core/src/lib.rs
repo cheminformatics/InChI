@@ -6,6 +6,8 @@ pub mod canon;
 pub mod layers;
 pub mod stereo;
 pub mod taut;
+mod from_norm;
+pub use from_norm::inchi_norm;
 
 use inchi_data::ELEMENTS;
 use inchi_mol::InpAtom;
@@ -2128,6 +2130,11 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             ct: c.ct[..{ let mut p = 0; for r in 1..=m { p += 1; while p < c.ct.len() && (c.ct[p] as usize) < r + 1 { p += 1; } } p }].to_vec(),
         });
     }
+    write_inchi(built, p_total, het_any, het_tot)
+}
+
+/// The string of the components of one structure.
+fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: (u32, u32)) -> Result<String, Unsupported> {
     built.sort_by(compare_components);
 
     let mut s = String::from("InChI=1S/");

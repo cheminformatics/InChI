@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare Rust inchi-simple with the C inchi-1 on the records of an SDF.
 usage: diff_inchi.py <c inchi-1> <rust inchi-simple> file.sdf [max_records] [offset]
-Only the first line of each C result (InChI=...) is compared. Categories:
+Only the first line of each C result (InChI=...) is compared. MAIN_ONLY=1 drops C's stereo layers first. Categories:
   match / mismatch (both produced a string) / unsupported (Rust declined) / error."""
 import sys, os, subprocess, tempfile, collections
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +40,8 @@ with ThreadPoolExecutor(8) as ex:
 cat = collections.Counter(); bad = []
 unsup = collections.Counter()
 for i, (c, r) in enumerate(zip(cres, rust)):
+    if c and os.environ.get('MAIN_ONLY'):
+        c = '/'.join(l for l in c.split('/') if l[:1] not in ('b', 't', 'm', 's') or l.startswith('InChI'))
     if r.startswith('UNSUPPORTED'):
         cat['unsupported'] += 1; unsup[r.split()[1]] += 1
     elif r.startswith('ERROR') or c is None:
