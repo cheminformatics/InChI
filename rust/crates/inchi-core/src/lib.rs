@@ -22,6 +22,8 @@ pub enum Unsupported {
     ExplicitH,
     TooSymmetric,
     Tautomer,
+    /// the result changed when the atoms were renumbered: some rule depends on the drawing order
+    OrderDependent,
 }
 
 /// Generate `InChI=1S/...` for the supported subset.
@@ -32,6 +34,61 @@ pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 /// Like [`inchi_simple`]; with `ignore_stereo` wedge bonds are accepted and produce no stereo layers
 /// (the result is then only correct for structures without real stereochemistry; used for measuring).
 pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
+    let result = inchi_once(atoms_in, ignore_stereo)?;
+    // safety net: InChI is independent of the drawing order, the hand-written rules may not be
+    for seed in 0..ORDER_CHECKS {
+        if inchi_once(&renumber(atoms_in, seed), ignore_stereo).ok().as_ref() != Some(&result) {
+            return Err(Unsupported::OrderDependent);
+        }
+    }
+    Ok(result)
+}
+
+const ORDER_CHECKS: u64 = 4;
+
+/// The same structure with atoms and neighbour lists in another order (seed 0: reversed, else pseudo-random).
+fn renumber(atoms: &[InpAtom], seed: u64) -> Vec<InpAtom> {
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut next = move |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    let n = atoms.len();
+    let mut order: Vec<usize> = (0..n).rev().collect(); // new position -> old index
+    if seed != 0 {
+        for i in (1..n).rev() {
+            order.swap(i, next(i + 1));
+        }
+    }
+    let mut new = vec![0u16; n];
+    for (i, &old) in order.iter().enumerate() {
+        new[old] = i as u16;
+    }
+    order
+        .iter()
+        .enumerate()
+        .map(|(i, &old)| {
+            let a = &atoms[old];
+            let mut b = a.clone();
+            b.orig_at_number = i as u16 + 1;
+            let v = a.valence as usize;
+            let mut ks: Vec<usize> = (0..v).collect();
+            for k in (1..v).rev() {
+                ks.swap(k, next(k + 1));
+            }
+            for (to, &from) in ks.iter().enumerate() {
+                b.neighbor[to] = new[a.neighbor[from] as usize];
+                b.bond_type[to] = a.bond_type[from];
+                b.bond_stereo[to] = a.bond_stereo[from];
+            }
+            b
+        })
+        .collect()
+}
+
+fn inchi_once(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
     let first = inchi_drawn(atoms_in, ignore_stereo);
     if matches!(first, Err(Unsupported::Charge | Unsupported::Tautomer)) {
         if let Some(n) = fill_carbon_ions(atoms_in) {
@@ -58,7 +115,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
     }
     // aromatic (type 4) bonds: write one Kekule form, which C's bond network treats the same way
     if let Some(k) = kekulize(atoms_in) {
-        return inchi_with(&k, ignore_stereo);
+        return inchi_once(&k, ignore_stereo);
     }
     taut::HAS_HALIDE.store(atoms_in.iter().any(|x| x.charge == -1 && x.valence == 0 && matches!(x.el_number, 9 | 17 | 35 | 53)), std::sync::atomic::Ordering::Relaxed);
     // an alkali metal drawn with a single covalent bond is an ion pair for C: the bond is cut, the neighbour becomes an anion
@@ -88,7 +145,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             am.chem_bonds_valence = 0;
             am.charge = 1;
         }
-        return inchi_with(&v2, ignore_stereo);
+        return inchi_once(&v2, ignore_stereo);
     }
     // nitro groups (charge-separated or pentavalent) are neutral in the result and never mobile-H sites
     let mut nitro = vec![false; atoms_in.len()];
@@ -2697,7 +2754,9 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     if a.charge != 0 && b.charge != 0 {
         return a.charge.cmp(&b.charge);
     }
-    (a.charge != 0).cmp(&(b.charge != 0))
+    // mirror-image components: C lists the inverted one (/m1) first
+    let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
+    (a.charge != 0).cmp(&(b.charge != 0)).then(inverted(b).cmp(&inverted(a)))
 }
 
 #[cfg(test)]
