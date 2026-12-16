@@ -283,6 +283,7 @@ pub fn disconnect_metals(atoms: &mut Vec<Atom>) -> bool {
                     bond_stereo: vec![0],
                     chem_bonds_valence: 1,
                     iso_atw_diff: isotope as i8,
+                    xyz: new[i].xyz,
                     ..Atom::default()
                 });
                 new[i].neighbor.push(h as u16);

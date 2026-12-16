@@ -2,7 +2,7 @@
 //! usage: prep_replay [-v] file.sdf dump.txt    (-v: show the first differing component of each class)
 
 use inchi_core::norm::dump::parse_atom;
-use inchi_core::norm::{prep, Atom};
+use inchi_core::norm::{prep, Atom, FoldedH};
 use inchi_mol::{read_inp_atoms, AtomOptions, Options, SdfReader};
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -12,6 +12,9 @@ fn read_dump(path: &str) -> Vec<Vec<Vec<Atom>>> {
     let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let mut records: Vec<Vec<Vec<Atom>>> = Vec::new();
     let mut input = false;
+    // the first geometry record after an `IN` block belongs to the component read last
+    let mut geometry = false;
+    let mut located = false;
     for line in std::io::BufReader::new(file).lines() {
         let line = line.unwrap();
         match line.split(' ').next() {
@@ -19,8 +22,24 @@ fn read_dump(path: &str) -> Vec<Vec<Vec<Atom>>> {
             Some("IN") => {
                 records.last_mut().unwrap().push(Vec::new());
                 input = true;
+                located = false;
             }
             Some("A") if input => records.last_mut().unwrap().last_mut().unwrap().push(parse_atom(&line)),
+            Some("GEOM") => {
+                (input, geometry) = (false, !located);
+                located = true;
+            }
+            Some("X") if geometry => {
+                let f: Vec<&str> = line.split(' ').collect();
+                let atom = &mut records.last_mut().unwrap().last_mut().unwrap()[f[1].parse::<usize>().unwrap()];
+                atom.xyz = [f[2].parse().unwrap(), f[3].parse().unwrap(), f[4].parse().unwrap()];
+            }
+            Some("RH") if geometry => {
+                let f: Vec<&str> = line.split(' ').collect();
+                let atom = &mut records.last_mut().unwrap().last_mut().unwrap()[f[1].parse::<usize>().unwrap()];
+                let xyz = [f[4].parse().unwrap(), f[5].parse().unwrap(), f[6].parse().unwrap()];
+                atom.removed_h.push(FoldedH { stereo: f[2].parse().unwrap(), isotope: f[3].parse().unwrap(), xyz });
+            }
             _ => input = false,
         }
     }
@@ -38,7 +57,17 @@ fn first_difference(rust: &[Atom], c: &[Atom]) -> Option<&'static str> {
         ($($field:ident),*) => { $( if rust.iter().zip(c).any(|(x, y)| x.$field != y.$field) { return Some(stringify!($field)); } )* };
     }
     fields!(orig_at_number, elname, el_number, neighbor, charge, radical, num_h, num_iso_h, bond_type, bond_stereo, chem_bonds_valence, iso_atw_diff, c_flags, cut_vertex, ring_system, atoms_in_ring_system, block_system);
-    (rust != c).then_some("other atom field")
+    // C's geometry record is taken after its normaliser (which may have used up folded H for protons) and is missing
+    // for components it gives up on; the position of a lone atom never matters
+    let located = c.iter().any(|a| a.xyz != [0.0; 3]) && c.len() > 1;
+    if located && rust.iter().zip(c).any(|(x, y)| x.xyz != y.xyz) {
+        return Some("xyz");
+    }
+    if located && rust.iter().zip(c).any(|(x, y)| y.removed_h.iter().any(|h| !x.removed_h.contains(h))) {
+        return Some("removed_h");
+    }
+    let stripped = |a: &[Atom]| a.iter().map(|a| Atom { xyz: [0.0; 3], removed_h: Vec::new(), ..a.clone() }).collect::<Vec<_>>();
+    (stripped(rust) != stripped(c)).then_some("other atom field")
 }
 
 fn main() {

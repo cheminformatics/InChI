@@ -4,7 +4,7 @@
 //! (`remove_terminal_HDT`, `add_DT_to_num_H`) and `MarkRingSystemsInp`.
 //! (`post_fix_odd_things` does nothing in the released build.)
 
-use super::{disconnect, odd, Atom};
+use super::{disconnect, odd, Atom, FoldedH};
 use inchi_mol::InpAtom;
 
 fn convert(a: &InpAtom) -> Atom {
@@ -22,6 +22,7 @@ fn convert(a: &InpAtom) -> Atom {
         num_iso_h: a.num_iso_h,
         chem_bonds_valence: a.chem_bonds_valence,
         iso_atw_diff: a.iso_atw_diff,
+        xyz: [a.x, a.y, a.z],
         ..Atom::default()
     }
 }
@@ -97,7 +98,9 @@ fn fold_hydrogens(atoms: &mut Vec<Atom>) {
         }
         let host = atoms[i].neighbor[0] as usize;
         let (charge, isotope) = (atoms[i].charge, atoms[i].iso_atw_diff);
+        let folded = FoldedH { stereo: atoms[i].bond_stereo.first().copied().unwrap_or(0), isotope, xyz: atoms[i].xyz };
         let h = &mut atoms[host];
+        h.removed_h.push(folded);
         h.charge += charge;
         match isotope {
             1..=3 => h.num_iso_h[isotope as usize - 1] += 1,

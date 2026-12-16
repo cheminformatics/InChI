@@ -18,9 +18,22 @@ pub mod search;
 pub mod stereo_bonds;
 pub mod taut_groups;
 
+/// An explicit H after folding: the bond stereo stored on it (negative: the wedge points from its neighbour),
+/// its isotope and its coordinates.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FoldedH {
+    pub stereo: i8,
+    pub isotope: i8,
+    pub xyz: [f64; 3],
+}
+
 /// The `inp_ATOM` fields the normaliser reads or writes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Atom {
+    /// coordinates of the drawing (only the stereo code reads them)
+    pub xyz: [f64; 3],
+    /// the explicit H atoms folded into this one
+    pub removed_h: Vec<FoldedH>,
     pub orig_at_number: u16,
     pub elname: String,
     pub el_number: u8,
