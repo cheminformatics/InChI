@@ -206,40 +206,54 @@ fn tetra_2d_ambiguity(c: &[V3; 4], n: usize, min_angle: f64) -> i32 {
 /// Does C give the centre a defined parity? `nb` are the neighbour vectors as C builds them (x, y, z = +-|xy| for wedges,
 /// raw, explicit H first); `has_h`: an implicit H is added as the fourth neighbour.
 pub fn c_parity_defined(nb: &[[f64; 3]], has_h: bool, flat: bool) -> bool {
-    const MIN_SINE: f64 = 0.03;
-    const MIN_ANGLE: f64 = 0.10;
-    const MIN_BOND_LEN: f64 = 0.000001;
     let j1 = nb.len();
     if j1 != 3 && j1 != 4 { return true; }
     // flat (2D) centre: z-bearing neighbours are wedges; otherwise every neighbour is a 3D vector
     let num_z = if flat { nb.iter().filter(|v| v[2] != 0.0).count() } else { nb.len() };
-    let b2d = flat && num_z > 0;
+    if j1 == 3 && !has_h {
+        // three neighbours and nothing added: only the lengths are looked at
+        let z = nb.iter().map(|&v| len3(v));
+        let (min, max) = z.fold((f64::MAX, 0.0f64), |(a, b), z| (a.min(z), b.max(z)));
+        return min >= 0.000001 && min / max >= 0.03;
+    }
+    c_parity(nb, has_h, num_z, flat && num_z > 0).is_some()
+}
+
+/// The parity of a tetrahedral centre with four neighbours, or three with the fourth (`add`: an implicit H or a
+/// lone pair) appended: `Some(1)` odd, `Some(2)` even, `None` undefined. `num_z`: neighbours out of the plane
+/// (wedges, or any neighbour of a 3D centre); `b2d`: all of those are wedges.
+pub fn c_parity(nb: &[[f64; 3]], add: bool, num_z: usize, b2d: bool) -> Option<u8> {
+    const MIN_SINE: f64 = 0.03;
+    const MIN_ANGLE: f64 = 0.10;
+    const MIN_BOND_LEN: f64 = 0.000001;
+    let j1 = nb.len();
+    let has_h = add;
+    if j1 != 3 + usize::from(!add) { return None; }
     let mut c = [[0.0f64; 3]; 4];
     let (mut rmax, mut rmin) = (0.0f64, 0.0f64);
     for j in 0..j1 {
         let z = len3(nb[j]);
-        if z < MIN_BOND_LEN { return false; }
+        if z < MIN_BOND_LEN { return None; }
         c[j] = [nb[j][0] / z, nb[j][1] / z, nb[j][2] / z];
         rmax = if j > 0 { rmax.max(z) } else { z };
         rmin = if j > 0 { rmin.min(z) } else { z };
     }
-    if rmin / rmax < MIN_SINE { return false; }
+    if rmin / rmax < MIN_SINE { return None; }
     if j1 == 3 {
-        if !has_h { return true; }
-        if num_z == 0 || in_one_plane3([c[0], c[1], c[2]], MIN_SINE) { return false; }
+        if num_z == 0 || in_one_plane3([c[0], c[1], c[2]], MIN_SINE) { return None; }
         let s = [c[0][0] + c[1][0] + c[2][0], c[0][1] + c[1][1] + c[2][1], c[0][2] + c[1][2] + c[2][2]];
         c[3] = [-s[0], -s[1], -s[2]];
         let z = len3(c[3]);
         if z > 1.0 { rmax *= z; } else { rmin *= z; }
-        if z < MIN_BOND_LEN || rmin / rmax < MIN_SINE { return false; }
+        if z < MIN_BOND_LEN || rmin / rmax < MIN_SINE { return None; }
     } else if num_z == 0 || in_one_plane4(c, MIN_SINE) {
-        return false;
+        return None;
     }
     let mut n2d = 0;
     if b2d {
         n2d = tetra_2d_ambiguity(&c, if has_h { 3 } else { 4 }, MIN_ANGLE);
-        if n2d < 0 { return false; }
-        if n2d & T2D_UNDF != 0 { return false; }
+        if n2d < 0 { return None; }
+        if n2d & T2D_UNDF != 0 { return None; }
     }
     let o = c[0];
     let a = sub(c[1], o);
@@ -295,5 +309,9 @@ pub fn c_parity_defined(nb: &[[f64; 3]], has_h: bool, flat: bool) -> bool {
     } else {
         min_sine = sine_value;
     }
-    ret.abs() > 1e-12 && (min_sine > MIN_SINE || (min_sine.abs() > 1e-12 && (n2d & T2D_OKAY) != 0))
+    let defined = ret.abs() > 1e-12 && (min_sine > MIN_SINE || (min_sine.abs() > 1e-12 && (n2d & T2D_OKAY) != 0));
+    let parity = if ret > 0.0 { 2 } else { 1 };
+    defined.then_some(if j1 == 3 { 3 - parity } else { parity })
 }
+
+pub mod geom;

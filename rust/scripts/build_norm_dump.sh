@@ -41,6 +41,21 @@ static void dump_atoms_state(const inp_ATOM *at, int n)
         fprintf(stderr, "\n");
     }
 }
+static void dump_geometry(int pass, const inp_ATOM *o, const sp_ATOM *sp, int num_atoms, int nrh)
+{
+    int k, m;
+    fprintf(stderr, "GEOM %d atoms=%d removed=%d\n", pass, num_atoms, nrh);
+    for (k = 0; k < num_atoms; k++)
+    {
+        fprintf(stderr, "X %d %.17g %.17g %.17g p=%d", k, o[k].x, o[k].y, o[k].z, (int)sp[k].parity);
+        for (m = 0; m < MAX_NUM_STEREO_BONDS && sp[k].stereo_bond_neighbor[m]; m++)
+            fprintf(stderr, " %d:%d", (int)sp[k].stereo_bond_neighbor[m] - 1, (int)sp[k].stereo_bond_parity[m]);
+        fprintf(stderr, "\n");
+    }
+    for (k = num_atoms; k < num_atoms + nrh; k++)
+        fprintf(stderr, "RH %d %d %d %.17g %.17g %.17g\n", (int)o[k].neighbor[0], (int)o[k].bond_stereo[0],
+            (int)o[k].iso_atw_diff, o[k].x, o[k].y, o[k].z);
+}
 static void dump_changed_fields(const inp_ATOM *a, const inp_ATOM *b, int n)
 {
     int i;
@@ -109,20 +124,8 @@ anchor = '                pStrErrStruct, ip->bNoWarnings);\n\n            if (RE
 assert src.count(anchor) == 1
 src = src.replace(anchor, anchor.replace('            if (RETURNED_ERROR(ret))\n', r'''            if (getenv("NORM_DUMP") && !RETURNED_ERROR(ret))
             {
-                int k, m, nrh = i ? num_removed_H_taut : num_removed_H;
-                const inp_ATOM *o = out_norm_data[i]->at;
+                int k;
                 const INChI_Stereo *st = pINChI->Stereo;
-                fprintf(stderr, "GEOM %d atoms=%d removed=%d\n", i, num_atoms, nrh);
-                for (k = 0; k < num_atoms; k++)
-                {
-                    fprintf(stderr, "X %d %.17g %.17g %.17g p=%d", k, o[k].x, o[k].y, o[k].z, (int)at[i][k].parity);
-                    for (m = 0; m < MAX_NUM_STEREO_BONDS && at[i][k].stereo_bond_neighbor[m]; m++)
-                        fprintf(stderr, " %d:%d", (int)at[i][k].stereo_bond_neighbor[m] - 1, (int)at[i][k].stereo_bond_parity[m]);
-                    fprintf(stderr, "\n");
-                }
-                for (k = num_atoms; k < num_atoms + nrh; k++)
-                    fprintf(stderr, "RH %d %d %d %.17g %.17g %.17g\n", (int)o[k].neighbor[0], (int)o[k].bond_stereo[0],
-                        (int)o[k].iso_atw_diff, o[k].x, o[k].y, o[k].z);
                 if (st)
                 {
                     fprintf(stderr, "STEREO %d inv=%d trivial=%d\nSC %d", i, st->nCompInv2Abs, st->bTrivialInv, st->nNumberOfStereoCenters);
@@ -139,6 +142,13 @@ src = src.replace(anchor, anchor.replace('            if (RETURNED_ERROR(ret))\n
             }
             if (RETURNED_ERROR(ret))
 '''))
+import re as _re
+for pass_, natoms, nrh in (('TAUT_YES', 'num_taut_at', 'num_removed_H_taut'), ('TAUT_NON', 'num_atoms', 'num_removed_H')):
+    m = _re.search(r'ret = set_stereo_parity\(pCG, out_norm_data\[%s\]->at.*?;\n' % pass_, src, _re.S)
+    assert m, pass_
+    n = 'num_atoms' if pass_ == 'TAUT_NON' else 'num_taut_at'
+    src = src[:m.end()] + ('        if (getenv("NORM_DUMP"))\n            dump_geometry(%s, out_norm_data[%s]->at, at[%s], %s, %s);\n'
+                           % (pass_, pass_, pass_, natoms, nrh)) + src[m.end():]
 i = src.index('\nint  Create_INChI')
 src = src[:i] + helper + src[i:]
 if '#include <stdlib.h>' not in src:
