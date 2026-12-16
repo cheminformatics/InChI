@@ -20,6 +20,8 @@ pub struct StEdge {
     pub cap0: i32,
     pub flow0: i32,
     pub pass: i32,
+    /// `EDGE_FLOW_ST_PATH`: on the augmenting path being examined
+    pub path: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -43,6 +45,8 @@ pub struct Edge {
     pub cap0: i32,
     pub pass: i32,
     pub forbidden: u8,
+    /// `EDGE_FLOW_PATH`
+    pub path: bool,
 }
 
 impl Edge {
@@ -123,7 +127,7 @@ pub fn init(atoms: &mut [Atom]) -> (Bns, usize) {
         }
         let cap = max_at_flow(&atoms[i]);
         let v = &mut bns.vert[i];
-        v.st_edge = StEdge { cap, cap0: cap, flow: st_flow, flow0: st_flow, pass: 0 };
+        v.st_edge = StEdge { cap, cap0: cap, flow: st_flow, flow0: st_flow, ..StEdge::default() };
         v.typ = VERT_TYPE_ATOM;
         bns.tot_st_cap += cap;
         bns.tot_st_flow += st_flow;

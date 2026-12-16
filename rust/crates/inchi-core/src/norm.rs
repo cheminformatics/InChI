@@ -4,6 +4,7 @@
 
 pub mod atom_type;
 pub mod bns;
+pub mod search;
 
 /// The `inp_ATOM` fields the normaliser reads or writes.
 #[derive(Clone, Debug, Default, PartialEq)]
