@@ -32,6 +32,9 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let mut protons = 0;
     for mut atoms in norm::prep::prepare(atoms_in) {
         let info = norm::normalize(&mut atoms, false);
+        if info.aromatic_error {
+            return Err(Unsupported::OddBond);
+        }
         protons += info.removed_protons;
         // a lone proton is only counted, in `/p`
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {

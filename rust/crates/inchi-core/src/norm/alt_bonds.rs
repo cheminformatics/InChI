@@ -24,7 +24,48 @@ const MARK_ALT12NS: u8 = 0x50;
 
 /// `BnsAdjustFlowBondsRad`: augment the flow as far as possible and write the new bond orders, valences and
 /// radicals back to the atoms.
-pub fn adjust_flow(bns: &mut Bns, atoms: &mut [Atom]) {
+/// Returns false where C fails with `BNS_ALTBOND_ERR`: aromatic bonds that no alternating bonds can replace.
+pub fn adjust_flow(bns: &mut Bns, atoms: &mut [Atom]) -> bool {
+    // the valence the bond orders leave over where there are aromatic bonds (`CHECK_AROMBOND2ALT`)
+    let surplus: Vec<Option<i32>> = atoms
+        .iter()
+        .map(|a| {
+            let (valence, aromatic, wrong) = bonds_valence(a);
+            let left = a.chem_bonds_valence as i32 - valence;
+            (!wrong && aromatic <= 3 && left > 0).then(|| left + (a.radical == 2) as i32)
+        })
+        .collect();
+    augment(bns, atoms);
+    atoms.iter().zip(&surplus).all(|(a, before)| {
+        before.map_or(true, |before| {
+            let (valence, _, wrong) = bonds_valence(a);
+            !wrong && before - (a.chem_bonds_valence as i32 - valence + (a.radical == 2) as i32) == 1
+        })
+    })
+}
+
+/// `nBondsValenceInpAt`: (valence by the bond types, number of aromatic bonds, some bond type is not usable).
+fn bonds_valence(a: &Atom) -> (i32, i32, bool) {
+    let (mut valence, mut aromatic, mut wrong) = (0, 0, false);
+    for &t in &a.bond_type {
+        match t & 0x0f {
+            order @ 0..=3 => valence += order as i32,
+            4 => aromatic += 1,
+            _ => wrong = true,
+        }
+    }
+    match aromatic {
+        0 => {}
+        1 => {
+            valence += 1;
+            wrong = true;
+        }
+        n => valence += n + 1,
+    }
+    (valence, aromatic, wrong)
+}
+
+fn augment(bns: &mut Bns, atoms: &mut [Atom]) {
     let added = search::run(bns);
     if added == 0 {
         return;

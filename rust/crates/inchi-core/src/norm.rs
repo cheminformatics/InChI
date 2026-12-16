@@ -58,6 +58,8 @@ pub struct NormInfo {
     /// `tni.bNormalizationFlags`
     pub flags: u32,
     pub groups: Vec<TGroup>,
+    /// C gives up on the structure: "Cannot process aromatic bonds"
+    pub aromatic_error: bool,
 }
 
 /// `mark_alt_bonds_and_taut_groups`, tautomeric pass: flow adjustment, simple (de)protonation, charge groups,
@@ -68,7 +70,7 @@ pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     let mut info = NormInfo::default();
     let (mut net, _) = bns::init(atoms);
     forbidden::set_forbidden_edges(&mut net, atoms);
-    alt_bonds::adjust_flow(&mut net, atoms);
+    info.aromatic_error = !alt_bonds::adjust_flow(&mut net, atoms);
     if totals[atom_type::tot::NUM_CHARGES] != 0 {
         protons::remove_protons_and_charges(&mut net, atoms, &mut totals, &mut info);
     }
