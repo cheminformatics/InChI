@@ -45,9 +45,9 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<Component, Unsupported> {
     let m = atoms.len();
     let cadj: Vec<Vec<usize>> = atoms.iter().map(|a| a.neighbor.iter().map(|&n| n as usize).collect()).collect();
-    // element ranks in Hill order: C first, then alphabetically
+    // element ranks: C first, then alphabetically, but H atoms of the skeleton after everything
     let mut names: Vec<&str> = atoms.iter().map(|a| a.elname.as_str()).collect();
-    names.sort_by_key(|&s| (s != "C", s));
+    names.sort_by_key(|&s| (s == "H", s != "C", s));
     names.dedup();
     let inv: Vec<Vec<u32>> = atoms
         .iter()
