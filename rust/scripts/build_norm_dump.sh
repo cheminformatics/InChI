@@ -5,7 +5,9 @@
 #
 # Format:
 #   IN  <natoms>                       atoms as handed to the normaliser (terminal H removed)
-#   A <i> <orig> <el> q=<charge> r=<radical> h=<num_H> iso=<1H,D,T> ep=<t-group> <neighbour>:<bond type> ...
+#   A <i> <orig> <el> q=<charge> r=<radical> h=<num_H> iso=<1H,D,T> ep=<t-group> z=<element> cbv=<chem_bonds_valence>
+#       atw=<iso_atw_diff> fl=<cFlags> att=<at_type> cp=<c_point> ring=<cut,ringsys,n,block> <neighbour>:<bond type>:<bond stereo> ...
+#   CHANGED <natoms> <inp_ATOM fields that the call modified>
 #   OUT <natoms> removed_protons=<n> removed_iso=<a,b,c> flags=<hex>     followed by A lines
 #   T <group> mobile=<n> neg=<n>       (members: the atoms with ep=<group>)
 # <i> and neighbours are 0-based positions in the component, <orig> is the 1-based input atom number.
@@ -27,19 +29,36 @@ static void dump_atoms_state(const inp_ATOM *at, int n)
     {
         fprintf(stderr, "A %d %d %s q=%d r=%d h=%d iso=%d,%d,%d ep=%d", i, (int)at[i].orig_at_number, at[i].elname,
             at[i].charge, at[i].radical, at[i].num_H, at[i].num_iso_H[0], at[i].num_iso_H[1], at[i].num_iso_H[2], (int)at[i].endpoint);
+        fprintf(stderr, " z=%d cbv=%d atw=%d fl=%d att=%d cp=%d ring=%d,%d,%d,%d", at[i].el_number, at[i].chem_bonds_valence,
+            at[i].iso_atw_diff, at[i].cFlags, (int)at[i].at_type, (int)at[i].c_point, at[i].bCutVertex,
+            (int)at[i].nRingSystem, (int)at[i].nNumAtInRingSystem, (int)at[i].nBlockSystem);
         for (k = 0; k < at[i].valence; k++)
-            fprintf(stderr, " %d:%d", (int)at[i].neighbor[k], (int)at[i].bond_type[k]);
+            fprintf(stderr, " %d:%d:%d", (int)at[i].neighbor[k], (int)at[i].bond_type[k], at[i].bond_stereo[k]);
         fprintf(stderr, "\n");
     }
+}
+static void dump_changed_fields(const inp_ATOM *a, const inp_ATOM *b, int n)
+{
+    int i;
+#define F(x) for (i = 0; i < n; i++) if (memcmp(&a[i].x, &b[i].x, sizeof(a[i].x))) { fprintf(stderr, " " #x); break; }
+    fprintf(stderr, "CHANGED %d", n);
+    F(elname) F(el_number) F(neighbor) F(orig_at_number) F(orig_compt_at_numb) F(bond_stereo) F(bond_type) F(valence)
+    F(chem_bonds_valence) F(num_H) F(num_iso_H) F(iso_atw_diff) F(charge) F(radical) F(bAmbiguousStereo) F(cFlags)
+    F(at_type) F(component) F(endpoint) F(c_point) F(x) F(y) F(z) F(bUsed0DParity) F(p_parity) F(p_orig_at_num)
+    F(sb_ord) F(sn_ord) F(sb_parity) F(sn_orig_at_num) F(bCutVertex) F(nRingSystem) F(nNumAtInRingSystem) F(nBlockSystem)
+#undef F
+    fprintf(stderr, "\n");
 }
 '''
 call = '''        ret = mark_alt_bonds_and_taut_groups(ic, pCG,
             out_norm_data[TAUT_YES]->at,'''
 assert src.count(call) == 1
-src = src.replace(call, '''        if (getenv("NORM_DUMP"))
+src = src.replace(call, '''        static inp_ATOM dump_before[32768];
+        if (getenv("NORM_DUMP"))
         {
             fprintf(stderr, "IN %d\\n", num_atoms);
             dump_atoms_state(out_norm_data[TAUT_YES]->at, num_atoms);
+            memcpy(dump_before, out_norm_data[TAUT_YES]->at, num_atoms * sizeof(dump_before[0]));
         }
 ''' + call)
 after = '        num_removed_H_taut = t_group_info->tni.nNumRemovedExplicitH;\n'
@@ -52,6 +71,7 @@ src = src.replace(after, after + r'''        if (getenv("NORM_DUMP"))
                 (int)t_group_info->tni.nNumRemovedProtonsIsotopic[1], (int)t_group_info->tni.nNumRemovedProtonsIsotopic[2],
                 (unsigned long)t_group_info->tni.bNormalizationFlags);
             dump_atoms_state(out_norm_data[TAUT_YES]->at, num_atoms);
+            dump_changed_fields(dump_before, out_norm_data[TAUT_YES]->at, num_atoms);
             for (g = 0; g < t_group_info->num_t_groups; g++)
             {
                 const T_GROUP *t = t_group_info->t_group + g;
