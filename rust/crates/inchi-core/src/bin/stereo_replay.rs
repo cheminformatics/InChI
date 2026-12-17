@@ -16,6 +16,7 @@ struct Try {
     ring: bool,
     mode: u8,
     ret1: i32,
+    ret2: i32,
     inv: i32,
     len: u16,
     /// no removal happened since the state was dumped
@@ -30,6 +31,8 @@ struct Calc {
     ranks: Vec<(u16, u16)>,
     cpar: Vec<(u16, u8, u8)>,
     cbpar: Vec<(u16, u16, u8, u8)>,
+    ctc: Vec<(u16, u8)>,
+    ctd: usize,
     tries: Vec<Try>,
     removed: bool,
 }
@@ -207,6 +210,17 @@ fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
             _ => paths.create_check(&mut v, i, j, i, k, [i, NO_ATOM], &mut inv),
         };
         let same_ret = (ret > 0) == (t.ret1 > 0) && (ret > 0 || ret == t.ret1 || (ret <= 0 && t.ret1 <= 0 && ret.min(0) == t.ret1.min(0)));
+        if calc.cbpar.is_empty() && calc.ctd == 0 && c.info.groups.is_empty() {
+            let num_h: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
+            let table = inchi_core::stereo::parities::Table { centres: &calc.ctc, canon: &canon, symm: &symm, num_h: &num_h };
+            let mut v2 = v.clone_marks();
+            let ret2 = inchi_core::stereo::parities::identical_centre(&paths, &table, &mut v2, i as usize, j, k, t.ring, 4);
+            let same = ret2 == t.ret2 || (ret2 < -1 && t.ret2 < -1);
+            out.push(if same { "ret2 same" } else { "ret2 differs" });
+            if !same && std::env::var_os("PARITY_DEBUG").is_some() {
+                println!("RET2 ours {ret2} C {} ret1 {ret} centre {} pair {:?} ring {}", t.ret2, t.centre, t.pair, t.ring);
+            }
+        }
         out.push(if t.ring { if ret == t.ret1 && inv == t.inv && v.length == t.len { "ring same" } else { "ring differs" } } else if ret == t.ret1 && inv == t.inv && v.length == t.len { "same" } else if same_ret && ret != t.ret1 { "ret differs" } else if ret != t.ret1 { "ret1 differs" } else { "inv/len differs" });
         if std::env::var_os("PATHS_TIE").is_some() && ret != t.ret1 && n < 14 {
             if let Ok(Some(tie)) = &tie {
@@ -366,6 +380,8 @@ fn main() {
                     let (a, b) = v[0].split_once('>').unwrap();
                     (num(a), num(b), num(v[1]), num(v[2]))
                 }).collect(),
+                "CTC" => c.pending_calc.ctc = f.iter().filter(|t| !t.is_empty()).map(|t| { let (a, b) = t.split_once(':').unwrap(); (num(a), num(b)) }).collect(),
+                "CTD" => c.pending_calc.ctd = f.iter().filter(|t| !t.is_empty()).count(),
                 "TIE" => {
                     let a = f.iter().position(|t| *t == "r1").unwrap();
                     let b = f.iter().position(|t| *t == "r2").unwrap();
@@ -375,7 +391,7 @@ fn main() {
                     let field = |k: &str| -> i32 { f.iter().find_map(|t| t.strip_prefix(k)).map_or(0, |v| v.parse().unwrap()) };
                     if f[0] == "centre" {
                         let calc = &mut c.pending_calc;
-                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed, tie: c.pending_tie.take() });
+                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), ret2: field("ret2="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed, tie: c.pending_tie.take() });
                     }
                 }
                 "CALC" => c.pending_calc.removed = true,

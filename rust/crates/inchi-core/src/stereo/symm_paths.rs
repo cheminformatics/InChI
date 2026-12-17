@@ -44,6 +44,10 @@ pub struct Visit {
 }
 
 impl Visit {
+    pub fn clone_marks(&self) -> Visit {
+        Visit { visited1: self.visited1.clone(), visited2: self.visited2.clone(), order1: self.order1.clone(), order2: self.order2.clone(), length: self.length }
+    }
+
     pub fn new(n: usize) -> Self {
         Visit { visited1: vec![0; n], visited2: vec![0; n], order1: vec![0; n], order2: vec![0; n], length: 0 }
     }

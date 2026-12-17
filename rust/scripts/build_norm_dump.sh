@@ -203,6 +203,20 @@ dump = r'''    if (getenv("NORM_DUMP"))
     }
 '''
 src = src.replace(f0, dump + f0)
+dump2 = r"""    if (getenv("NORM_DUMP"))
+    {
+        int ia;
+        fprintf(stderr, "CTC");
+        for (ia = 0; ia < pCS->nLenLinearCTStereoCarb; ia++)
+            fprintf(stderr, " %d:%d", (int)pCS->LinearCTStereoCarb[ia].at_num, (int)pCS->LinearCTStereoCarb[ia].parity);
+        fprintf(stderr, "\n");
+        fprintf(stderr, "CTD");
+        for (ia = 0; ia < pCS->nLenLinearCTStereoDble; ia++)
+            fprintf(stderr, " %d>%d:%d", (int)pCS->LinearCTStereoDble[ia].at_num1, (int)pCS->LinearCTStereoDble[ia].at_num2, (int)pCS->LinearCTStereoDble[ia].parity);
+        fprintf(stderr, "\n");
+    }
+"""
+src = src.replace(f0, dump2 + f0)
 d = '                        neigh[j], neigh[k], nNeighMode,\n                        bParitiesInverted, mode, pCS, vABParityUnknown);\n'
 assert src.count(d) == 1
 src = src.replace(d, d + '                    if (getenv("NORM_DUMP")) fprintf(stderr, "TRY centre %d %d %d ring=%d mode=%d ret1=%d ret2=%d inv=%d len=%d\\n", (int)nCanonRank[i], (int)nCanonRank[neigh[j]], (int)nCanonRank[neigh[k]], nNeighMode == NEIGH_MODE_RING, mode, ret1, ret2, bParitiesInverted, (int)nLength);\n')
