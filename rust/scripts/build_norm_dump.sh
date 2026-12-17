@@ -14,6 +14,7 @@
 #   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
 #   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>:<z_prod>:<position>...,
 #   RMV centre <canonical number> | RMV bond <hi> <lo>: an element C drops as not stereogenic by symmetry (before STEREO)
+#   BPAR before|set|marked <canonical i>><canonical far atom>:<stereo_bond_parity> ...: the bond-end parities around SetKnownStereoBondParities
 #   RANKS <nRank:nCanonRank per atom in component order>: the ranks the known pass is called with (before PAR before)
 #   TRY centre <canonical i> <canonical neighbours j k> ring=<0|1> mode ret1 ret2 inv len | TRY bond <i> <opposite> <neighbour 0> <neighbour 1> ring ret1 ret2 inv len:
 #       every attempt of the calculated pass (CreateCheckSymmPaths = ret1, CalculatedPathsParitiesAreIdentical = ret2)
@@ -203,6 +204,16 @@ python3 - "$w/INCHI_BASE/src/ichicans.c" <<'PY'
 import sys
 p = sys.argv[1]; src = open(p, encoding='latin-1').read()
 helper = r'''
+static void dump_bond_parities(const char *when, sp_ATOM *at, int n, const AT_RANK *nCanonRank)
+{
+    int i, m;
+    if (!getenv("NORM_DUMP")) return;
+    fprintf(stderr, "BPAR %s", when);
+    for (i = 0; i < n; i++)
+        for (m = 0; m < MAX_NUM_STEREO_BONDS && at[i].stereo_bond_neighbor[m]; m++)
+            fprintf(stderr, " %d>%d:%d", (int)nCanonRank[i], (int)nCanonRank[at[i].stereo_bond_neighbor[m] - 1], (int)at[i].stereo_bond_parity[m]);
+    fprintf(stderr, "\n");
+}
 static void dump_center_parities(const char *when, sp_ATOM *at, int n, const AT_RANK *nCanonRank, const AT_RANK *nRank)
 {
     int i;
@@ -223,7 +234,13 @@ static void dump_center_parities(const char *when, sp_ATOM *at, int n, const AT_
 '''
 a = '        ret2 = SetKnownStereoCenterParities( pCG, at, num_atoms, nCanonRank, nRank, nAtomNumber );\n'
 assert src.count(a) == 1
-src = src.replace(a, '        dump_center_parities("before", at, num_atoms, nCanonRank, nRank);\n' + a + '        dump_center_parities("set", at, num_atoms, nCanonRank, nRank);\n')
+src = src.replace(a, '        dump_center_parities("before", at, num_atoms, nCanonRank, nRank);\n        dump_bond_parities("before", at, num_atoms, nCanonRank);\n' + a + '        dump_center_parities("set", at, num_atoms, nCanonRank, nRank);\n')
+e1 = '            ret2 = SetKnownStereoBondParities( pCG, at, num_atoms, nCanonRank, nRank, nAtomNumber );\n'
+assert src.count(e1) == 1
+src = src.replace(e1, e1 + '            dump_bond_parities("set", at, num_atoms, nCanonRank);\n')
+e2 = '                ret2 = MarkKnownEqualStereoBondParities( at, num_atoms, nRank, nAtomNumber );\n'
+assert src.count(e2) == 1
+src = src.replace(e2, e2 + '                dump_bond_parities("marked", at, num_atoms, nCanonRank);\n')
 b = '            ret2 = MarkKnownEqualStereoCenterParities( at, num_atoms, nRank, nAtomNumber );\n'
 assert src.count(b) == 1
 src = src.replace(b, b + '            dump_center_parities("marked", at, num_atoms, nCanonRank, nRank);\n')

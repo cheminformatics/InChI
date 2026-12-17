@@ -30,6 +30,10 @@ pub struct Known<'a> {
     pub ring_system: &'a [u16],
     /// per atom the stereo bonds it ends: (far atom, `stereo_bond_parity`, position of the bond among the neighbours)
     pub bonds: &'a [Vec<(u16, u8, u8)>],
+    /// `stereo_bond_z_prod` of those bonds
+    pub z_prod: &'a [Vec<i16>],
+    /// implicit H of every atom
+    pub num_h: &'a [i8],
 }
 
 /// `MAX_ATOMS + 1` of C: larger than any atom number.
@@ -271,4 +275,158 @@ pub fn mark_known_equal_centre_parities(k: &Known, stereo_atom_parity: &mut [u8]
         }
     }
     marked
+}
+
+
+const UNDEFINED: u8 = 4;
+/// `MIN_DOT_PROD`
+const MIN_DOT_PROD: i32 = 50;
+
+/// `BOND_CHAIN_LEN`
+fn chain_len(p: u8) -> usize {
+    ((p >> 3) & 7) as usize
+}
+
+/// `SetKnownStereoBondParities`: `bond_parity` holds `stereo_bond_parity` of the bonds of `Known::bonds`.
+/// Returns the number of bonds set, or `None` for C's `CT_STEREOCOUNT_ERR`.
+pub fn set_known_bond_parities(k: &Known, bond_parity: &mut [Vec<u8>]) -> Option<usize> {
+    let n = k.parity.len();
+    let mut num_set = 0;
+    for i1 in 0..n {
+        if k.parity[i1] == 0 || k.bonds[i1].is_empty() || !well_defined(k.parity[i1] & BITS_PARITY) {
+            continue;
+        }
+        let rank1 = k.rank[i1];
+        let num_neigh1 = k.neighbor[i1].len();
+        for n1 in 0..k.bonds[i1].len() {
+            let i2 = k.bonds[i1][n1].0 as usize;
+            // the same bond at the opposite atom
+            let n2 = k.bonds[i2].iter().position(|b| b.0 as usize == i1)?;
+            if bond_parity[i1][n1] != bond_parity[i2][n2] {
+                return None;
+            }
+            if i1 < i2 {
+                continue;
+            }
+            let value = bond_parity[i1][n1] & BITS_PARITY;
+            if known(value) || value == 0 {
+                continue;
+            }
+            if !well_defined(k.parity[i1] & BITS_PARITY) || !well_defined(k.parity[i2] & BITS_PARITY) {
+                continue;
+            }
+            if value != PARITY_CALC {
+                continue;
+            }
+            let cumulene_len = chain_len(bond_parity[i1][n1]);
+            let rank2 = k.rank[i2];
+            let (pos1, pos2) = (k.bonds[i1][n1].2 as usize, k.bonds[i2][n2].2 as usize);
+            let neigh1_rank = k.rank[k.neighbor[i1][pos1] as usize];
+            let num_neigh2 = k.neighbor[i2].len();
+
+            let others = |i: usize, pos: usize| -> Vec<u16> { (0..k.neighbor[i].len()).filter(|&x| x != pos).map(|x| k.rank[k.neighbor[i][x] as usize]).collect() };
+            let mut rank_list1 = others(i1, pos1);
+            let mut trans_i1 = 0;
+            if rank_list1.len() == 2 {
+                if rank_list1[0] == rank_list1[1] {
+                    continue;
+                }
+                trans_i1 = transpositions(&rank_list1);
+                rank_list1.sort_unstable();
+            }
+            let mut rank_list2 = others(i2, pos2);
+            let mut trans_i2 = 0;
+            if rank_list2.len() == 2 {
+                if rank_list2[0] == rank_list2[1] {
+                    continue;
+                }
+                trans_i2 = transpositions(&rank_list2);
+                rank_list2.sort_unstable();
+            }
+
+            let mut prev_trans: i32 = -1;
+            let mut trans_k: i32 = -4;
+            'outer: for k1 in (0..n).filter(|&x| k.rank[x] == rank1) {
+                if k.neighbor[k1].len() != num_neigh1 {
+                    return None;
+                }
+                for m1 in 0..num_neigh1 {
+                    let mut k2 = k.neighbor[k1][m1] as usize;
+                    if k.rank[k2] != neigh1_rank {
+                        continue;
+                    }
+                    let mut prev = k1;
+                    if cumulene_len > 0 {
+                        let mut next = k2;
+                        let mut len = 0;
+                        while len < cumulene_len {
+                            if k.neighbor[next].len() == 2 && k.num_h[next] == 0 {
+                                let j = usize::from(k.neighbor[next][0] as usize == prev);
+                                prev = next;
+                                next = k.neighbor[next][j] as usize;
+                            } else {
+                                break;
+                            }
+                            len += 1;
+                        }
+                        if len != cumulene_len || rank2 != k.rank[next] {
+                            continue;
+                        }
+                        k2 = next;
+                    }
+                    if k.neighbor[k2].len() != num_neigh2 {
+                        return None;
+                    }
+                    // canonical numbers of the neighbours of k1 other than the one on the bond, ordered by rank
+                    let mut canon1 = vec![0u16; num_neigh1 - 1];
+                    let mut found = 0;
+                    for (x, &u) in k.neighbor[k1].iter().enumerate() {
+                        if x != m1 {
+                            if let Some(m) = rank_list1.iter().position(|&r| r == k.rank[u as usize]) {
+                                canon1[m] = k.canon[u as usize];
+                                found += 1;
+                            }
+                        }
+                    }
+                    if found != num_neigh1 - 1 {
+                        return None;
+                    }
+                    let trans_k1 = if found == 2 { transpositions(&canon1) } else { 0 };
+                    let mut canon2 = vec![0u16; num_neigh2 - 1];
+                    let (mut found2, mut m2) = (0, None);
+                    for (x, &u) in k.neighbor[k2].iter().enumerate() {
+                        if u as usize == prev {
+                            m2 = Some(x);
+                        } else if let Some(m) = rank_list2.iter().position(|&r| r == k.rank[u as usize]) {
+                            canon2[m] = k.canon[u as usize];
+                            found2 += 1;
+                        }
+                    }
+                    if found2 != num_neigh2 - 1 || m2.is_none() {
+                        return None;
+                    }
+                    let trans_k2 = if found2 == 2 { transpositions(&canon2) } else { 0 };
+                    trans_k = ((trans_k1 + trans_k2) % 2) as i32;
+                    if prev_trans < 0 {
+                        prev_trans = trans_k;
+                    } else if prev_trans != trans_k {
+                        break;
+                    }
+                }
+                if prev_trans >= 0 && prev_trans != trans_k {
+                    break 'outer;
+                }
+            }
+            if prev_trans == trans_k {
+                let sum = (k.parity[i1] & BITS_PARITY) as i32 + (k.parity[i2] & BITS_PARITY) as i32 + prev_trans + (trans_i1 + trans_i2 + num_neigh1 + num_neigh2 + pos1 + pos2) as i32;
+                let parity = sum % 2;
+                let z = k.z_prod[i1][n1] as i32;
+                let parity = if z.abs() < MIN_DOT_PROD { UNDEFINED } else if z > 0 { (2 - parity) as u8 } else { (1 + parity) as u8 };
+                bond_parity[i1][n1] = (bond_parity[i1][n1] & !BITS_PARITY) | parity;
+                bond_parity[i2][n2] = (bond_parity[i2][n2] & !BITS_PARITY) | parity;
+                num_set += 1;
+            }
+        }
+    }
+    Some(num_set)
 }
