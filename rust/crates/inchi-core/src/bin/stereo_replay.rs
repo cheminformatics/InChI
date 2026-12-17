@@ -66,6 +66,9 @@ fn main() {
                     agreed += 1;
                     stereo_agreed += u64::from(listed);
                 } else {
+                    if std::env::var_os("SHOW_WRONG").is_some_and(|w| class.contains(&*w.to_string_lossy())) {
+                        println!("WRONG {class}: {path} record {record}\n  C {:?}\n  R {:?}", c.table, canonical_stereo_of(&c.atoms, &c.info, &ours).map(|s| (s.listed, s.doubtful)));
+                    }
                     let count = table_classes.entry(class.clone()).or_default();
                     if verbose && *count == 0 {
                         println!("first {class}: {path} record {record}\n  C {:?} inverted {:?}\n  R {:?}", c.table, c.inverted, canonical_stereo_of(&c.atoms, &c.info, &ours));

@@ -147,6 +147,9 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
     // where symmetry leaves an undefined parity, or drops some elements and keeps others, the result has differed
     // from C's on the replayed components
     if s.doubtful & 5 != 0 {
+        if std::env::var_os("STEREO_WHY").is_some() {
+            eprintln!("WHY doubtful {}", s.doubtful);
+        }
         return Err(Unsupported::Stereo);
     }
     let symbol = |p: u8| if p == 1 || p == 2 { p as i8 } else { 3 };
@@ -160,6 +163,9 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
             // `write_inchi` inverts when the first defined parity is `+`: hand it only what that rule restores
             let mirrored = s.other.bonds == s.listed.bonds && s.listed.centres.iter().map(|&(n, p)| (n, flip(p))).eq(s.other.centres.iter().copied());
             if !mirrored || centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2) {
+                if std::env::var_os("STEREO_WHY").is_some() {
+                    eprintln!("WHY mirrored {mirrored} first_plus {}", centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2));
+                }
                 return Err(Unsupported::Stereo);
             }
             if s.inverted_is_lower < 0 {
