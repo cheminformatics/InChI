@@ -14,6 +14,7 @@
 #   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
 #   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>:<z_prod>:<position>...,
 #   RMV centre <canonical number> | RMV bond <hi> <lo>: an element C drops as not stereogenic by symmetry (before STEREO)
+#   CALC centre <canonical number> ret2=<bits> parity=<stereo_atom_parity>: the calculated pass found the paths of two equivalent neighbours identical
 #   per removed explicit H: RH <neighbour> <bond stereo> <isotope> x y z; STEREO/SC/SCI/SB: the final stereo tables
 # <i> and neighbours are 0-based positions in the component, <orig> is the 1-based input atom number.
 set -e
@@ -164,6 +165,9 @@ p = sys.argv[1]; src = open(p, encoding='latin-1').read()
 a = '                            if (!RemoveOneStereoBond(at, i1, /* atom number*/ n1 /* stereo bond ord. number*/))'
 assert src.count(a) == 1
 src = src.replace(a, '                            if (getenv("NORM_DUMP")) fprintf(stderr, "RMV bond %d %d\\n", (int)nCanonRank[i1], (int)nCanonRank[opposite_atom]);\n' + a)
+c = '                                if (ret2 & (NOT_WELL_DEF_UNKN | NOT_WELL_DEF_UNDF))\n'
+assert src.count(c) == 1
+src = src.replace(c, '                                if (getenv("NORM_DUMP")) fprintf(stderr, "CALC centre %d ret2=%d parity=%d\\n", (int)nCanonRank[i], ret2, (int)at[i].stereo_atom_parity);\n' + c)
 b = '                                    RemoveOneStereoCenter(at, i /* atom number*/);'
 assert src.count(b) == 1
 src = src.replace(b, '                                    if (getenv("NORM_DUMP")) fprintf(stderr, "RMV centre %d\\n", (int)nCanonRank[i]);\n' + b)
