@@ -154,12 +154,44 @@ fn paths_check(c: &Component) -> Vec<&'static str> {
     out
 }
 
+/// Does the ported pass leave the run's state alone (nothing removed or lowered)?
+fn removal_quiet(c: &Component, calc: &Calc) -> Option<bool> {
+    match removal_outcome(c, calc) {
+        Some(Ok(out)) => Some(out.removed.is_empty() && out.lowered.is_empty()),
+        _ => None,
+    }
+}
+
 /// The whole calculated pass of one run against C's `RMV` lines.
 fn removal_run(c: &Component, calc: &Calc) -> &'static str {
+    let canon: Vec<u16> = calc.ranks.iter().map(|r| r.1).collect();
+    match removal_outcome(c, calc) {
+        None => "pass: no ranks",
+        Some(Err(e)) => {
+            if std::env::var_os("PASS_DEBUG").is_some() {
+                println!("PASS error {e} C {:?}", calc.removals);
+            }
+            "pass: error"
+        }
+        Some(Ok(out)) => {
+            let ours: Vec<(bool, u16, u16)> = out.removed.iter().map(|&(b, a, o)| (b, canon[a], if b { canon[o] } else { 0 })).collect();
+            if ours == calc.removals {
+                "pass: removals same"
+            } else {
+                if std::env::var_os("PASS_DEBUG").is_some() {
+                    println!("PASS differs ours {ours:?} C {:?} lowered {:?}", calc.removals, out.lowered);
+                }
+                "pass: removals differ"
+            }
+        }
+    }
+}
+
+fn removal_outcome(c: &Component, calc: &Calc) -> Option<Result<inchi_core::stereo::calc::Outcome, i32>> {
     use inchi_core::stereo::calc::{remove_calculated_non_stereo, Fixed, State};
     let n = c.atoms.len();
     if calc.ranks.len() != n {
-        return "pass: no ranks";
+        return None;
     }
     let canon: Vec<u16> = calc.ranks.iter().map(|r| r.1).collect();
     let symm: Vec<u16> = calc.ranks.iter().map(|r| r.0).collect();
@@ -184,25 +216,7 @@ fn removal_run(c: &Component, calc: &Calc) -> &'static str {
     let num_h: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
     let fixed = Fixed { neighbor: &neighbor, canon: &canon, symm: &symm, ring_system: &ring, num_h: &num_h, nl: &nl };
     let mut st = State { sap, parity: par, bonds, z_prod, ctc: calc.ctc.clone(), ctd: calc.ctd.clone() };
-    match remove_calculated_non_stereo(&fixed, &mut st, 4) {
-        Err(e) => {
-            if std::env::var_os("PASS_DEBUG").is_some() {
-                println!("PASS error {e} C {:?}", calc.removals);
-            }
-            "pass: error"
-        }
-        Ok(out) => {
-            let ours: Vec<(bool, u16, u16)> = out.removed.iter().map(|&(b, a, o)| (b, canon[a], if b { canon[o] } else { 0 })).collect();
-            if ours == calc.removals {
-                "pass: removals same"
-            } else {
-                if std::env::var_os("PASS_DEBUG").is_some() {
-                    println!("PASS differs ours {ours:?} C {:?} lowered {:?}", calc.removals, out.lowered);
-                }
-                "pass: removals differ"
-            }
-        }
-    }
+    Some(remove_calculated_non_stereo(&fixed, &mut st, 4))
 }
 
 fn paths_copy<'a>(p: &inchi_core::stereo::symm_paths::Paths<'a>) -> inchi_core::stereo::symm_paths::Paths<'a> {
@@ -391,7 +405,8 @@ fn main() {
                 };
                 let listed = !c.table.bonds.is_empty() || !c.table.centres.is_empty();
                 stereo_components += u64::from(listed);
-                let class = if doubtful != 0 { format!("doubtful {doubtful} ({})", if class.is_empty() { "right" } else { "wrong" }) } else { class };
+                let quiet = c.rmv_known.is_empty() && c.info.groups.is_empty() && c.runs.last().is_some_and(|r| removal_quiet(&c, r) == Some(true));
+                let class = if doubtful != 0 { format!("doubtful {doubtful} ({}, ported pass {})", if class.is_empty() { "right" } else { "wrong" }, if quiet { "quiet" } else { "busy" }) } else { class };
                 if class.is_empty() {
                     agreed += 1;
                     stereo_agreed += u64::from(listed);
