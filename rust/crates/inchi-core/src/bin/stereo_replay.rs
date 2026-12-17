@@ -17,6 +17,8 @@ struct Try {
     mode: u8,
     ret1: i32,
     ret2: i32,
+    /// canonical number of the opposite atom for a stereo bond attempt
+    opposite: Option<u16>,
     inv: i32,
     len: u16,
     /// no removal happened since the state was dumped
@@ -32,7 +34,7 @@ struct Calc {
     cpar: Vec<(u16, u8, u8)>,
     cbpar: Vec<(u16, u16, u8, u8)>,
     ctc: Vec<(u16, u8)>,
-    ctd: usize,
+    ctd: Vec<(u16, u16, u8)>,
     tries: Vec<Try>,
     removed: bool,
 }
@@ -150,6 +152,23 @@ fn paths_copy<'a>(p: &inchi_core::stereo::symm_paths::Paths<'a>) -> inchi_core::
     inchi_core::stereo::symm_paths::Paths { neighbor: p.neighbor, stereo_atom_parity: p.stereo_atom_parity, parity: p.parity, bonds: p.bonds, ring_system: p.ring_system, nl: p.nl, symm: p.symm, nl2: p.nl2, symm2: p.symm2 }
 }
 
+use inchi_core::stereo::parities::Start;
+
+#[allow(clippy::too_many_arguments)]
+fn ret2_check(paths: &inchi_core::stereo::symm_paths::Paths, c: &Component, calc: &Calc, canon: &[u16], symm: &[u16], z_prod: &[Vec<i16>], v: &inchi_core::stereo::symm_paths::Visit, start: Start, t: &Try, ret1: i32, inv: i32) -> &'static str {
+    let num_h: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
+    let table = inchi_core::stereo::parities::Table { centres: &calc.ctc, bonds: &calc.ctd, canon, symm, num_h: &num_h, geometry: inchi_core::stereo::parities::Geometry { z_prod } };
+    let ret2 = inchi_core::stereo::parities::identical(paths, &table, v, start, t.ring, 4, inv);
+    let same = ret2 == t.ret2 || (ret2 < -1 && t.ret2 < -1);
+    if !same && std::env::var_os("PARITY_DEBUG").is_some() {
+        println!("RET2 ours {ret2} C {} ret1 {ret1} centre {} pair {:?} ring {} bond {:?} inv {inv}", t.ret2, t.centre, t.pair, t.ring, t.opposite);
+        if std::env::var_os("PARITY_DEBUG").is_some_and(|v| v == "2") {
+            println!("  neighbor {:?}\n  canon {canon:?} symm {symm:?}\n  cpar {:?}\n  cbpar {:?}\n  ctc {:?} ctd {:?}\n  visited {:?} {:?}", paths.neighbor, calc.cpar, calc.cbpar, calc.ctc, calc.ctd, v.visited1, v.visited2);
+        }
+    }
+    match (same, t.opposite.is_some()) { (true, false) => "ret2 same", (false, false) => "ret2 differs", (true, true) => "bond ret2 same", (false, true) => "bond ret2 differs" }
+}
+
 fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
     use inchi_core::stereo::symm_paths::{Paths, Visit, NO_ATOM};
     let n = c.atoms.len();
@@ -183,9 +202,43 @@ fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
         l
     }).collect();
     let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
+    let z_prod: Vec<Vec<i16>> = (0..n).map(|i| bonds[i].iter().map(|b| c.bonds[i].iter().find(|g| g.other == b.0).map_or(0, |g| g.z_prod as i16)).collect()).collect();
     let paths = Paths { neighbor: &neighbor, stereo_atom_parity: &sap, parity: &par, bonds: &bonds, ring_system: &ring, nl: &nl, symm: &symm, nl2: &nl, symm2: &symm };
     for t in calc.tries.iter().filter(|t| t.clean && t.mode == 0 && (!t.ring || c.info.groups.is_empty())) {
         let (i, j, k) = (at(t.centre) as u16, at(t.pair.0) as u16, at(t.pair.1) as u16);
+        if let Some(opp) = t.opposite {
+            let o = at(opp);
+            let mut v = Visit::new(n);
+            v.visited1[i as usize] = i + 1;
+            v.visited2[i as usize] = i + 1;
+            v.order1[i as usize] = 1;
+            v.order2[i as usize] = 1;
+            v.length = 1;
+            let bond_parity = bonds[i as usize].iter().find(|b| b.0 as usize == o).map_or(0, |b| b.1);
+            let mut inv = if t.ring && (bond_parity >> 3) & 1 == 1 && bond_parity & 7 == 6 && ring[i as usize] == ring[o] && neighbor[o].len() == 3 { -1 } else { 0 };
+            let ret = if t.ring {
+                match inchi_core::stereo::tie::break_neighbors_tie(&neighbor, &symm, &canon, i as usize, Some(o), j as usize, k as usize) {
+                    Ok(Some(tie)) => {
+                        let ring_paths = Paths { nl: &tie.nl1, symm: &tie.rank1, nl2: &tie.nl2, symm2: &tie.rank2, ..paths_copy(&paths) };
+                        ring_paths.create_check(&mut v, i, j, i, k, [i, o as u16], &mut inv)
+                    }
+                    Ok(None) => { out.push("bond tie: C went on, ours says not equivalent"); continue; }
+                    Err(()) => { out.push("bond tie: C went on, ours fails"); continue; }
+                }
+            } else {
+                paths.create_check(&mut v, i, j, i, k, [i, o as u16], &mut inv)
+            };
+            if c.info.groups.is_empty() {
+                let r = ret2_check(&paths, c, calc, &canon, &symm, &z_prod, &v, Start::Bond { cur: i as usize, prev: o, next1: j, next2: k }, t, ret, inv);
+                out.push(r);
+            }
+            let good = ret == t.ret1 && inv == t.inv && v.length == t.len;
+            out.push(match (t.ring, good) { (false, true) => "bond chain same", (false, false) => "bond chain differs", (true, true) => "bond ring same", (true, false) => "bond ring differs" });
+            if !good && std::env::var_os("PATHS_DEBUG").is_some() {
+                println!("BOND ours {ret} inv {inv} len {} C ret1 {} inv {} len {} bond {}-{} ring {}", v.length, t.ret1, t.inv, t.len, t.centre, opp, t.ring);
+            }
+            continue;
+        }
         let mut v = Visit::new(n);
         v.visited1[i as usize] = i + 1;
         v.visited2[i as usize] = i + 1;
@@ -193,7 +246,7 @@ fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
         v.order2[i as usize] = 1;
         v.length = 1;
         let mut inv = 0;
-        let tie = if t.ring { inchi_core::stereo::tie::break_neighbors_tie(&neighbor, &symm, &canon, i as usize, j as usize, k as usize) } else { Ok(None) };
+        let tie = if t.ring { inchi_core::stereo::tie::break_neighbors_tie(&neighbor, &symm, &canon, i as usize, None, j as usize, k as usize) } else { Ok(None) };
         let ret = match &tie {
             Ok(Some(tie)) => {
                 if let Some((a, b)) = &t.tie {
@@ -210,16 +263,9 @@ fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
             _ => paths.create_check(&mut v, i, j, i, k, [i, NO_ATOM], &mut inv),
         };
         let same_ret = (ret > 0) == (t.ret1 > 0) && (ret > 0 || ret == t.ret1 || (ret <= 0 && t.ret1 <= 0 && ret.min(0) == t.ret1.min(0)));
-        if calc.cbpar.is_empty() && calc.ctd == 0 && c.info.groups.is_empty() {
-            let num_h: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
-            let table = inchi_core::stereo::parities::Table { centres: &calc.ctc, canon: &canon, symm: &symm, num_h: &num_h };
-            let mut v2 = v.clone_marks();
-            let ret2 = inchi_core::stereo::parities::identical_centre(&paths, &table, &mut v2, i as usize, j, k, t.ring, 4);
-            let same = ret2 == t.ret2 || (ret2 < -1 && t.ret2 < -1);
-            out.push(if same { "ret2 same" } else { "ret2 differs" });
-            if !same && std::env::var_os("PARITY_DEBUG").is_some() {
-                println!("RET2 ours {ret2} C {} ret1 {ret} centre {} pair {:?} ring {}", t.ret2, t.centre, t.pair, t.ring);
-            }
+        if c.info.groups.is_empty() {
+            let r = ret2_check(&paths, c, calc, &canon, &symm, &z_prod, &v, Start::Centre { cur: i as usize, next1: j, next2: k }, t, ret, inv);
+            out.push(r);
         }
         out.push(if t.ring { if ret == t.ret1 && inv == t.inv && v.length == t.len { "ring same" } else { "ring differs" } } else if ret == t.ret1 && inv == t.inv && v.length == t.len { "same" } else if same_ret && ret != t.ret1 { "ret differs" } else if ret != t.ret1 { "ret1 differs" } else { "inv/len differs" });
         if std::env::var_os("PATHS_TIE").is_some() && ret != t.ret1 && n < 14 {
@@ -381,7 +427,11 @@ fn main() {
                     (num(a), num(b), num(v[1]), num(v[2]))
                 }).collect(),
                 "CTC" => c.pending_calc.ctc = f.iter().filter(|t| !t.is_empty()).map(|t| { let (a, b) = t.split_once(':').unwrap(); (num(a), num(b)) }).collect(),
-                "CTD" => c.pending_calc.ctd = f.iter().filter(|t| !t.is_empty()).count(),
+                "CTD" => c.pending_calc.ctd = f.iter().filter(|t| !t.is_empty()).map(|t| {
+                    let v: Vec<&str> = t.split(':').collect();
+                    let (a, b) = v[0].split_once('>').unwrap();
+                    (num(a), num(b), num(v[1]))
+                }).collect(),
                 "TIE" => {
                     let a = f.iter().position(|t| *t == "r1").unwrap();
                     let b = f.iter().position(|t| *t == "r2").unwrap();
@@ -389,9 +439,13 @@ fn main() {
                 }
                 "TRY" => {
                     let field = |k: &str| -> i32 { f.iter().find_map(|t| t.strip_prefix(k)).map_or(0, |v| v.parse().unwrap()) };
+                    if f[0] == "bond" {
+                        let calc = &mut c.pending_calc;
+                        calc.tries.push(Try { centre: num(f[1]), opposite: Some(num(f[2])), pair: (num(f[3]), num(f[4])), ring: field("ring=") != 0, mode: 0, ret1: field("ret1="), ret2: field("ret2="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed, tie: None });
+                    }
                     if f[0] == "centre" {
                         let calc = &mut c.pending_calc;
-                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), ret2: field("ret2="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed, tie: c.pending_tie.take() });
+                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), ret2: field("ret2="), opposite: None, inv: field("inv="), len: field("len=") as u16, clean: !calc.removed, tie: c.pending_tie.take() });
                     }
                 }
                 "CALC" => c.pending_calc.removed = true,

@@ -53,7 +53,7 @@ pub struct Tie {
 }
 
 /// Outcome of C: `Ok(Some)` for a positive return, `Ok(None)` for 0 (not equivalent), `Err` for a negative return.
-pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], ia: usize, n1: usize, n2: usize) -> Result<Option<Tie>, ()> {
+pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], ia: usize, ib: Option<usize>, n1: usize, n2: usize) -> Result<Option<Tie>, ()> {
     // `SortedEquInfoToRanks`: the equivalence classes numbered by the position of their last member
     let equ = symm;
     let symm: Vec<u16> = symm.iter().map(|&s| symm.iter().filter(|&&x| x <= s).count() as u16).collect();
@@ -63,7 +63,14 @@ pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], i
         r1[ia] = equ[ia];
         refine(neighbor, &mut r1);
     }
-    // step 3 (the opposite atom of a double bond) does not apply to a centre
+    // step 3: fix the opposite atom of a double bond or cumulene at the smallest rank of its class
+    if let Some(ib) = ib {
+        let new = min_new_rank(&r1, r1[ib]);
+        if new != r1[ib] {
+            r1[ib] = new;
+            refine(neighbor, &mut r1);
+        }
+    }
     // step 4: the two neighbours must still have equal ranks
     if r1[n1] != r1[n2] {
         return Ok(None);
@@ -80,7 +87,7 @@ pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], i
     }
     let (mut d1, mut d2) = (d1, d2);
     // BREAK_ONE_MORE_SC_TIE: a centre with four neighbours of which three are equivalent
-    if neighbor[ia].len() == 4 {
+    if ib.is_none() && neighbor[ia].len() == 4 {
         let rank = r1[n2];
         let num_eq = neighbor[ia].iter().filter(|&&u| r1[u as usize] == rank).count();
         if num_eq == 3 {
