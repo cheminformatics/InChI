@@ -202,7 +202,7 @@ static void dump_center_parities(const char *when, sp_ATOM *at, int n, AT_RANK *
     for (i = 0; i < n; i++)
         if (at[i].stereo_atom_parity)
             fprintf(stderr, " %d:%d:%d", (int)nCanonRank[i], (int)at[i].stereo_atom_parity, (int)at[i].parity);
-    fprintf(stderr, "\\n");
+    fprintf(stderr, "\n");
 }
 '''
 a = '        ret2 = SetKnownStereoCenterParities( pCG, at, num_atoms, nCanonRank, nRank, nAtomNumber );\n'
