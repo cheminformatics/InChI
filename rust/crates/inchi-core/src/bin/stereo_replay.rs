@@ -35,6 +35,8 @@ struct Calc {
     cbpar: Vec<(u16, u16, u8, u8)>,
     ctc: Vec<(u16, u8)>,
     ctd: Vec<(u16, u16, u8)>,
+    /// `RMV` lines of this run: (is a bond, canonical number, opposite canonical number)
+    removals: Vec<(bool, u16, u16)>,
     tries: Vec<Try>,
     removed: bool,
 }
@@ -145,7 +147,62 @@ fn known_check(c: &Component) -> String {
 
 /// `CreateCheckSymmPaths` in chain mode against the `TRY` lines of the first sweep.
 fn paths_check(c: &Component) -> Vec<&'static str> {
-    c.runs.iter().flat_map(|calc| paths_run(c, calc)).collect()
+    let mut out: Vec<&'static str> = c.runs.iter().flat_map(|calc| paths_run(c, calc)).collect();
+    if c.info.groups.is_empty() {
+        out.extend(c.runs.iter().map(|calc| removal_run(c, calc)));
+    }
+    out
+}
+
+/// The whole calculated pass of one run against C's `RMV` lines.
+fn removal_run(c: &Component, calc: &Calc) -> &'static str {
+    use inchi_core::stereo::calc::{remove_calculated_non_stereo, Fixed, State};
+    let n = c.atoms.len();
+    if calc.ranks.len() != n {
+        return "pass: no ranks";
+    }
+    let canon: Vec<u16> = calc.ranks.iter().map(|r| r.1).collect();
+    let symm: Vec<u16> = calc.ranks.iter().map(|r| r.0).collect();
+    let at = |cn: u16| canon.iter().position(|&x| x == cn).unwrap();
+    let neighbor: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
+    let (mut sap, mut par) = (vec![0u8; n], vec![0u8; n]);
+    for &(cn, s, p) in &calc.cpar {
+        sap[at(cn)] = s;
+        par[at(cn)] = p;
+    }
+    let mut bonds: Vec<Vec<(u16, u8, u8)>> = vec![Vec::new(); n];
+    for &(a, b, p, ord) in &calc.cbpar {
+        bonds[at(a)].push((at(b) as u16, p, ord));
+    }
+    let z_prod: Vec<Vec<i16>> = (0..n).map(|i| bonds[i].iter().map(|b| c.bonds[i].iter().find(|g| g.other == b.0).map_or(0, |g| g.z_prod as i16)).collect()).collect();
+    let nl: Vec<Vec<u16>> = (0..n).map(|i| {
+        let mut l = neighbor[i].clone();
+        l.sort_by(|&a, &b| (symm[b as usize], canon[b as usize]).cmp(&(symm[a as usize], canon[a as usize])));
+        l
+    }).collect();
+    let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
+    let num_h: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
+    let fixed = Fixed { neighbor: &neighbor, canon: &canon, symm: &symm, ring_system: &ring, num_h: &num_h, nl: &nl };
+    let mut st = State { sap, parity: par, bonds, z_prod, ctc: calc.ctc.clone(), ctd: calc.ctd.clone() };
+    match remove_calculated_non_stereo(&fixed, &mut st, 4) {
+        Err(e) => {
+            if std::env::var_os("PASS_DEBUG").is_some() {
+                println!("PASS error {e} C {:?}", calc.removals);
+            }
+            "pass: error"
+        }
+        Ok(out) => {
+            let ours: Vec<(bool, u16, u16)> = out.removed.iter().map(|&(b, a, o)| (b, canon[a], if b { canon[o] } else { 0 })).collect();
+            if ours == calc.removals {
+                "pass: removals same"
+            } else {
+                if std::env::var_os("PASS_DEBUG").is_some() {
+                    println!("PASS differs ours {ours:?} C {:?} lowered {:?}", calc.removals, out.lowered);
+                }
+                "pass: removals differ"
+            }
+        }
+    }
 }
 
 fn paths_copy<'a>(p: &inchi_core::stereo::symm_paths::Paths<'a>) -> inchi_core::stereo::symm_paths::Paths<'a> {
@@ -452,6 +509,7 @@ fn main() {
                 "RMV" => {
                     if f.last() != Some(&"K") {
                         c.pending_calc.removed = true;
+                        c.pending_calc.removals.push((f[0] == "bond", num(f[1]), if f[0] == "bond" { num(f[2]) } else { 0 }));
                     }
                     let item = (f[0] == "bond", num(f[1]));
                     if f.last() == Some(&"K") {

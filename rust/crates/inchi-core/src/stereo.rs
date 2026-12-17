@@ -314,6 +314,7 @@ pub fn c_parity(nb: &[[f64; 3]], add: bool, num_z: usize, b2d: bool) -> Option<u
     defined.then_some(if j1 == 3 { 3 - parity } else { parity })
 }
 
+pub mod calc;
 pub mod geom;
 pub mod known;
 pub mod parities;
