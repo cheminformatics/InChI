@@ -20,6 +20,8 @@ struct Try {
     len: u16,
     /// no removal happened since the state was dumped
     clean: bool,
+    /// C's refined ranks of the two partitions (`TIE`)
+    tie: Option<(Vec<u16>, Vec<u16>)>,
 }
 
 /// What C's calculated removal starts from (`CRANK`, `CPAR`, `CBPAR`) and what its attempts returned (`TRY`)
@@ -37,6 +39,7 @@ struct Component {
     runs: Vec<Calc>,
     pending_runs: Vec<Calc>,
     pending_calc: Calc,
+    pending_tie: Option<(Vec<u16>, Vec<u16>)>,
     atoms: Vec<Atom>,
     xyz: Vec<[f64; 3]>,
     parity: Vec<u8>,
@@ -140,6 +143,10 @@ fn paths_check(c: &Component) -> Vec<&'static str> {
     c.runs.iter().flat_map(|calc| paths_run(c, calc)).collect()
 }
 
+fn paths_copy<'a>(p: &inchi_core::stereo::symm_paths::Paths<'a>) -> inchi_core::stereo::symm_paths::Paths<'a> {
+    inchi_core::stereo::symm_paths::Paths { neighbor: p.neighbor, stereo_atom_parity: p.stereo_atom_parity, parity: p.parity, bonds: p.bonds, ring_system: p.ring_system, nl: p.nl, symm: p.symm, nl2: p.nl2, symm2: p.symm2 }
+}
+
 fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
     use inchi_core::stereo::symm_paths::{Paths, Visit, NO_ATOM};
     let n = c.atoms.len();
@@ -173,8 +180,8 @@ fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
         l
     }).collect();
     let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
-    let paths = Paths { neighbor: &neighbor, stereo_atom_parity: &sap, parity: &par, bonds: &bonds, ring_system: &ring, nl: &nl, symm: &symm };
-    for t in calc.tries.iter().filter(|t| t.clean && !t.ring && t.mode == 0) {
+    let paths = Paths { neighbor: &neighbor, stereo_atom_parity: &sap, parity: &par, bonds: &bonds, ring_system: &ring, nl: &nl, symm: &symm, nl2: &nl, symm2: &symm };
+    for t in calc.tries.iter().filter(|t| t.clean && t.mode == 0 && (!t.ring || c.info.groups.is_empty())) {
         let (i, j, k) = (at(t.centre) as u16, at(t.pair.0) as u16, at(t.pair.1) as u16);
         let mut v = Visit::new(n);
         v.visited1[i as usize] = i + 1;
@@ -183,9 +190,29 @@ fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
         v.order2[i as usize] = 1;
         v.length = 1;
         let mut inv = 0;
-        let ret = paths.create_check(&mut v, i, j, i, k, [i, NO_ATOM], &mut inv);
+        let tie = if t.ring { inchi_core::stereo::tie::break_neighbors_tie(&neighbor, &symm, &canon, i as usize, j as usize, k as usize) } else { Ok(None) };
+        let ret = match &tie {
+            Ok(Some(tie)) => {
+                if let Some((a, b)) = &t.tie {
+                    out.push(if *a == tie.rank1 && *b == tie.rank2 { "tie ranks same" } else { "tie ranks differ" });
+                    if std::env::var_os("PATHS_RANKS").is_some() && !(*a == tie.rank1 && *b == tie.rank2) {
+                        println!("RANKS ours {:?} {:?}\n C {a:?} {b:?}\n symm {symm:?} neighbor {neighbor:?} pair {j} {k} centre {i}", tie.rank1, tie.rank2);
+                    }
+                }
+                let ring_paths = Paths { nl: &tie.nl1, symm: &tie.rank1, nl2: &tie.nl2, symm2: &tie.rank2, ..paths_copy(&paths) };
+                ring_paths.create_check(&mut v, i, j, i, k, [i, NO_ATOM], &mut inv)
+            }
+            Ok(None) if t.ring => { out.push("tie: C went on, ours says not equivalent"); continue; }
+            Err(()) if t.ring => { out.push("tie: C went on, ours fails"); continue; }
+            _ => paths.create_check(&mut v, i, j, i, k, [i, NO_ATOM], &mut inv),
+        };
         let same_ret = (ret > 0) == (t.ret1 > 0) && (ret > 0 || ret == t.ret1 || (ret <= 0 && t.ret1 <= 0 && ret.min(0) == t.ret1.min(0)));
-        out.push(if ret == t.ret1 && inv == t.inv && v.length == t.len { "same" } else if same_ret && ret != t.ret1 { "ret differs" } else if ret != t.ret1 { "ret1 differs" } else { "inv/len differs" });
+        out.push(if t.ring { if ret == t.ret1 && inv == t.inv && v.length == t.len { "ring same" } else { "ring differs" } } else if ret == t.ret1 && inv == t.inv && v.length == t.len { "same" } else if same_ret && ret != t.ret1 { "ret differs" } else if ret != t.ret1 { "ret1 differs" } else { "inv/len differs" });
+        if std::env::var_os("PATHS_TIE").is_some() && ret != t.ret1 && n < 14 {
+            if let Ok(Some(tie)) = &tie {
+                println!("TIE centre {i} pair {j} {k}\n neighbor {neighbor:?}\n symm {symm:?}\n r1 {:?}\n r2 {:?}\n canon {canon:?}", tie.rank1, tie.rank2);
+            }
+        }
         if std::env::var_os("PATHS_DEBUG").is_some() && ret != t.ret1 {
             println!("PATHS ours {ret} inv {inv} len {} C ret1 {} inv {} len {} centre {} pair {:?}", v.length, t.ret1, t.inv, t.len, t.centre, t.pair);
         }
@@ -339,13 +366,19 @@ fn main() {
                     let (a, b) = v[0].split_once('>').unwrap();
                     (num(a), num(b), num(v[1]), num(v[2]))
                 }).collect(),
+                "TIE" => {
+                    let a = f.iter().position(|t| *t == "r1").unwrap();
+                    let b = f.iter().position(|t| *t == "r2").unwrap();
+                    c.pending_tie = Some((f[a + 1..b].iter().map(|v| num(v)).collect(), f[b + 1..].iter().map(|v| num(v)).collect()));
+                }
                 "TRY" => {
                     let field = |k: &str| -> i32 { f.iter().find_map(|t| t.strip_prefix(k)).map_or(0, |v| v.parse().unwrap()) };
                     if f[0] == "centre" {
                         let calc = &mut c.pending_calc;
-                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed });
+                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed, tie: c.pending_tie.take() });
                     }
                 }
+                "CALC" => c.pending_calc.removed = true,
                 "RMV" => {
                     if f.last() != Some(&"K") {
                         c.pending_calc.removed = true;

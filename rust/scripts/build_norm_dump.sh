@@ -212,6 +212,9 @@ src = src.replace(e, e + '            if (getenv("NORM_DUMP")) fprintf(stderr, "
 c = '                                if (ret2 & (NOT_WELL_DEF_UNKN | NOT_WELL_DEF_UNDF))\n'
 assert src.count(c) == 1
 src = src.replace(c, '                                if (getenv("NORM_DUMP")) fprintf(stderr, "CALC centre %d ret2=%d parity=%d\\n", (int)nCanonRank[i], ret2, (int)at[i].stereo_atom_parity);\n' + c)
+t = '                        nSymmRank1 = pRankStack1[0];\n'
+assert src.count(t) == 1
+src = src.replace(t, '                        if (getenv("NORM_DUMP")) { int ia; fprintf(stderr, "TIE centre %d %d %d r1", (int)nCanonRank[i], (int)nCanonRank[neigh[j]], (int)nCanonRank[neigh[k]]); for (ia = 0; ia < num_atoms; ia++) fprintf(stderr, " %d", (int)pRankStack1[0][ia]); fprintf(stderr, " r2"); for (ia = 0; ia < num_atoms; ia++) fprintf(stderr, " %d", (int)pRankStack2[0][ia]); fprintf(stderr, "\\n"); }\n' + t)
 b = '                                    RemoveOneStereoCenter(at, i /* atom number*/);'
 assert src.count(b) == 1
 src = src.replace(b, '                                    if (getenv("NORM_DUMP")) fprintf(stderr, "RMV centre %d\\n", (int)nCanonRank[i]);\n' + b)

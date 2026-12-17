@@ -29,6 +29,9 @@ pub struct Paths<'a> {
     pub nl: &'a [Vec<u16>],
     /// symmetry ranks (`nSymmRank`)
     pub symm: &'a [u16],
+    /// the same for the second traversal (the refined partitions in ring mode; the same in chain mode)
+    pub nl2: &'a [Vec<u16>],
+    pub symm2: &'a [u16],
 }
 
 /// The marks of one traversal.
@@ -50,7 +53,7 @@ impl Paths<'_> {
     /// `CheckNextSymmNeighborsAndBonds`
     fn check_next(&self, v: &Visit, cur1: u16, cur2: u16, n1: u16, n2: u16, avoid: [u16; 2]) -> i32 {
         let (u1, u2) = (n1 as usize, n2 as usize);
-        if self.symm[u1] != self.symm[u2] {
+        if self.symm[u1] != self.symm2[u2] {
             return -1;
         }
         match (v.visited1[u1] == 0) as u8 + (v.visited2[u2] == 0) as u8 {
@@ -117,7 +120,7 @@ impl Paths<'_> {
         if valence == 1 {
             return 1;
         }
-        if self.nl[c1].len() != self.nl[c2].len() || self.nl[c1].len() != valence {
+        if self.nl[c1].len() != self.nl2[c2].len() || self.nl[c1].len() != valence {
             return REMOVE_STEREO_ERR;
         }
         let (mut k1, mut k2) = (0usize, 0usize);
@@ -127,10 +130,10 @@ impl Paths<'_> {
                 k1 += 1;
                 n1 = self.nl[c1][k1];
             }
-            let mut n2 = self.nl[c2][k2];
+            let mut n2 = self.nl2[c2][k2];
             if n2 == prev2 {
                 k2 += 1;
-                n2 = self.nl[c2][k2];
+                n2 = self.nl2[c2][k2];
             }
             k1 += 1;
             k2 += 1;
