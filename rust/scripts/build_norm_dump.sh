@@ -16,6 +16,8 @@
 #   RMV centre <canonical number> | RMV bond <hi> <lo>: an element C drops as not stereogenic by symmetry (before STEREO)
 #   BPAR before|set|marked <canonical i>><canonical far atom>:<stereo_bond_parity> ...: the bond-end parities around SetKnownStereoBondParities
 #   RANKS <nRank:nCanonRank per atom in component order>: the ranks the known pass is called with (before PAR before)
+#   CRANK <nSymmRank:nCanonRank per atom>, CPAR <canon>:<stereo_atom_parity>:<parity>, CBPAR <i>><far>:<stereo_bond_parity>:<ord>, CNL <canon>=<neighbours in the sorted list nl>:
+#       the state the calculated pass starts from (RemoveCalculatedNonStereo)
 #   TRY centre <canonical i> <canonical neighbours j k> ring=<0|1> mode ret1 ret2 inv len | TRY bond <i> <opposite> <neighbour 0> <neighbour 1> ring ret1 ret2 inv len:
 #       every attempt of the calculated pass (CreateCheckSymmPaths = ret1, CalculatedPathsParitiesAreIdentical = ret2)
 #   PAR before|set|marked <canonical number>:<stereo_atom_parity>:<parity> ...: C's centre parities around SetKnownStereoCenterParities
@@ -170,6 +172,37 @@ p = sys.argv[1]; src = open(p, encoding='latin-1').read()
 a = '                            if (!RemoveOneStereoBond(at, i1, /* atom number*/ n1 /* stereo bond ord. number*/))'
 assert src.count(a) == 1
 src = src.replace(a, '                            if (getenv("NORM_DUMP")) fprintf(stderr, "RMV bond %d %d\\n", (int)nCanonRank[i1], (int)nCanonRank[opposite_atom]);\n' + a)
+f0 = '    do\n    {\n        nNumRemoved = 0;\n        /*  bonds */\n'
+assert src.count(f0) == 1
+dump = r'''    if (getenv("NORM_DUMP"))
+    {
+        int ia, ib;
+        fprintf(stderr, "CRANK");
+        for (ia = 0; ia < num_atoms; ia++)
+            fprintf(stderr, " %d:%d", (int)nSymmRank[ia], (int)nCanonRank[ia]);
+        fprintf(stderr, "\n");
+        fprintf(stderr, "CPAR");
+        for (ia = 0; ia < num_atoms; ia++)
+            if (at[ia].parity || at[ia].stereo_atom_parity)
+                fprintf(stderr, " %d:%d:%d", (int)nCanonRank[ia], (int)at[ia].stereo_atom_parity, (int)at[ia].parity);
+        fprintf(stderr, "\n");
+        fprintf(stderr, "CBPAR");
+        for (ia = 0; ia < num_atoms; ia++)
+            for (ib = 0; ib < MAX_NUM_STEREO_BONDS && at[ia].stereo_bond_neighbor[ib]; ib++)
+                fprintf(stderr, " %d>%d:%d:%d", (int)nCanonRank[ia], (int)nCanonRank[at[ia].stereo_bond_neighbor[ib] - 1], (int)at[ia].stereo_bond_parity[ib], (int)at[ia].stereo_bond_ord[ib]);
+        fprintf(stderr, "\n");
+        fprintf(stderr, "CNL");
+        for (ia = 0; ia < num_atoms; ia++)
+            if (at[ia].parity)
+            {
+                fprintf(stderr, " %d=", (int)nCanonRank[ia]);
+                for (ib = 1; ib <= at[ia].valence; ib++)
+                    fprintf(stderr, "%s%d", ib > 1 ? "," : "", (int)nCanonRank[nl[ia][ib]]);
+            }
+        fprintf(stderr, "\n");
+    }
+'''
+src = src.replace(f0, dump + f0)
 d = '                        neigh[j], neigh[k], nNeighMode,\n                        bParitiesInverted, mode, pCS, vABParityUnknown);\n'
 assert src.count(d) == 1
 src = src.replace(d, d + '                    if (getenv("NORM_DUMP")) fprintf(stderr, "TRY centre %d %d %d ring=%d mode=%d ret1=%d ret2=%d inv=%d len=%d\\n", (int)nCanonRank[i], (int)nCanonRank[neigh[j]], (int)nCanonRank[neigh[k]], nNeighMode == NEIGH_MODE_RING, mode, ret1, ret2, bParitiesInverted, (int)nLength);\n')
