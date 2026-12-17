@@ -14,6 +14,8 @@
 #   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
 #   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>:<z_prod>:<position>...,
 #   RMV centre <canonical number> | RMV bond <hi> <lo>: an element C drops as not stereogenic by symmetry (before STEREO)
+#   TRY centre <canonical i> <canonical neighbours j k> ring=<0|1> mode ret1 ret2 inv len | TRY bond <i> <opposite> <neighbour 0> <neighbour 1> ring ret1 ret2 inv len:
+#       every attempt of the calculated pass (CreateCheckSymmPaths = ret1, CalculatedPathsParitiesAreIdentical = ret2)
 #   PAR before|set|marked <canonical number>:<stereo_atom_parity>:<parity> ...: C's centre parities around SetKnownStereoCenterParities
 #   CALC centre <canonical number> ret2=<bits> parity=<stereo_atom_parity>: the calculated pass found the paths of two equivalent neighbours identical
 #   per removed explicit H: RH <neighbour> <bond stereo> <isotope> x y z; STEREO/SC/SCI/SB: the final stereo tables
@@ -166,6 +168,12 @@ p = sys.argv[1]; src = open(p, encoding='latin-1').read()
 a = '                            if (!RemoveOneStereoBond(at, i1, /* atom number*/ n1 /* stereo bond ord. number*/))'
 assert src.count(a) == 1
 src = src.replace(a, '                            if (getenv("NORM_DUMP")) fprintf(stderr, "RMV bond %d %d\\n", (int)nCanonRank[i1], (int)nCanonRank[opposite_atom]);\n' + a)
+d = '                        neigh[j], neigh[k], nNeighMode,\n                        bParitiesInverted, mode, pCS, vABParityUnknown);\n'
+assert src.count(d) == 1
+src = src.replace(d, d + '                    if (getenv("NORM_DUMP")) fprintf(stderr, "TRY centre %d %d %d ring=%d mode=%d ret1=%d ret2=%d inv=%d len=%d\\n", (int)nCanonRank[i], (int)nCanonRank[neigh[j]], (int)nCanonRank[neigh[k]], nNeighMode == NEIGH_MODE_RING, mode, ret1, ret2, bParitiesInverted, (int)nLength);\n')
+e = '                neigh[0], neigh[1], nNeighMode, bParitiesInverted, 0,\n                pCS, vABParityUnknown);\n'
+assert src.count(e) == 1
+src = src.replace(e, e + '            if (getenv("NORM_DUMP")) fprintf(stderr, "TRY bond %d %d %d %d ring=%d ret1=%d ret2=%d inv=%d len=%d\\n", (int)nCanonRank[i1], (int)nCanonRank[opposite_atom], (int)nCanonRank[neigh[0]], (int)nCanonRank[neigh[1]], nNeighMode == NEIGH_MODE_RING, ret1, ret2, bParitiesInverted, (int)nLength);\n')
 c = '                                if (ret2 & (NOT_WELL_DEF_UNKN | NOT_WELL_DEF_UNDF))\n'
 assert src.count(c) == 1
 src = src.replace(c, '                                if (getenv("NORM_DUMP")) fprintf(stderr, "CALC centre %d ret2=%d parity=%d\\n", (int)nCanonRank[i], ret2, (int)at[i].stereo_atom_parity);\n' + c)
