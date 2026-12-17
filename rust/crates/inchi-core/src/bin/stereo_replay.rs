@@ -25,6 +25,52 @@ struct Component {
     sym: Vec<u16>,
     rmv: Vec<(bool, usize)>,
     pending: Vec<(bool, usize)>,
+    /// C's canonical order (original atom numbers), and the centre parities `PAR before|set|marked` (canonical number, stereo_atom_parity, parity)
+    ord: Vec<u16>,
+    par: [Vec<(u16, u8, u8)>; 3],
+    pending_par: [Vec<(u16, u8, u8)>; 3],
+    /// `RANKS`: per atom the equivalence rank and canonical number the known step was called with
+    ranks: Vec<(u16, u16)>,
+    pending_ranks: Vec<(u16, u16)>,
+}
+
+/// The known-parities step of C on the state before it (`PAR before`), compared with `PAR set` and `PAR marked`.
+fn known_check(c: &Component) -> String {
+    use inchi_core::stereo::known::{mark_known_equal_centre_parities, set_known_centre_parities, Known};
+    let n = c.atoms.len();
+    if c.ranks.len() != n {
+        return "no ranks".to_string();
+    }
+    let canon: Vec<u16> = c.ranks.iter().map(|r| r.1).collect();
+    let neighbor: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
+    let on_bond: Vec<bool> = c.bonds.iter().map(|b| !b.is_empty()).collect();
+    let rank: Vec<u16> = c.ranks.iter().map(|r| r.0).collect();
+    let k = Known { neighbor: &neighbor, parity: &c.parity, on_stereo_bond: &on_bond, rank: &rank, canon: &canon };
+    let state = |list: &[(u16, u8, u8)]| {
+        let mut v = vec![0u8; n];
+        for &(cn, sap, _) in list {
+            if let Some(i) = canon.iter().position(|&x| x == cn) {
+                v[i] = sap;
+            }
+        }
+        v
+    };
+    let mut sap = state(&c.par[0]);
+    // the parity C holds per atom must be the geometric one
+    if c.par[0].iter().any(|&(cn, _, p)| canon.iter().position(|&x| x == cn).is_none_or(|i| c.parity[i] != p)) {
+        return "parity differs from GEOM".to_string();
+    }
+    if set_known_centre_parities(&k, &mut sap).is_none() {
+        return "declined".to_string();
+    }
+    if std::env::var_os("KNOWN_DEBUG").is_some() && sap != state(&c.par[1]) {
+        let theirs = state(&c.par[1]);
+        println!("KNOWN set differs: canon {canon:?} rank {rank:?} before {:?}\n  ours {sap:?}\n  C    {theirs:?}", state(&c.par[0]));
+    }
+    let ok_set = sap == state(&c.par[1]);
+    mark_known_equal_centre_parities(&k, &mut sap);
+    let ok_mark = sap == state(&c.par[2]);
+    format!("set {} mark {}", if ok_set { "same" } else { "differs" }, if ok_mark { "same" } else { "differs" })
 }
 
 fn pairs(f: &[&str]) -> Vec<(u16, u8)> {
@@ -56,6 +102,10 @@ fn main() {
                 components += 1;
                 let result = canonical_stereo_of(&c.atoms, &c.info, &ours);
                 let doubtful = result.as_ref().map_or(0, |s| s.doubtful);
+                if !c.par[0].is_empty() {
+                    let key = known_check(&c);
+                    *removal_classes.entry(format!("known pass: {key}")).or_default() += 1;
+                }
                 if let Ok(s) = &result {
                     let mut theirs: Vec<(bool, usize)> = c.rmv.iter().map(|&(bond, k)| (bond, c.sym.iter().filter(|&&r| r == c.sym[k - 1]).count())).collect();
                     let mut ours = s.dropped.clone();
@@ -137,11 +187,28 @@ fn main() {
                 }
                 "A" if output => c.atoms.push(parse_atom(&line)),
                 "GEOM" => pass1 = f[0] == "1",
+                "RANKS" => {
+                    c.pending_ranks = f.iter().filter(|t| !t.is_empty()).map(|t| {
+                        let (a, b) = t.split_once(':').unwrap();
+                        (num(a), num(b))
+                    }).collect();
+                }
+                "PAR" => {
+                    let which = match f[0] { "before" => 0, "set" => 1, _ => 2 };
+                    c.pending_par[which] = f[1..].iter().filter(|t| !t.is_empty()).map(|t| {
+                        let v: Vec<&str> = t.split(':').collect();
+                        (num(v[0]), num(v[1]), num(v[2]))
+                    }).collect();
+                }
+                "ORD" if pass1 => c.ord = f[1..].iter().map(|v| num(v)).collect(),
                 "RMV" => c.pending.push((f[0] == "bond", num(f[1]))),
                 "CANON" => {
                     let pending = std::mem::take(&mut c.pending);
+                    let par = std::mem::take(&mut c.pending_par);
                     if f[0] == "1" {
                         c.rmv = pending;
+                        c.par = par;
+                        c.ranks = std::mem::take(&mut c.pending_ranks);
                     }
                 }
                 "SYM" if pass1 => c.sym = f[1..].iter().map(|v| num(v)).collect(),
