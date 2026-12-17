@@ -144,9 +144,15 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         return Ok(());
     }
     let s = canonical_stereo_of(atoms, info, &drawn)?;
-    // where symmetry leaves an undefined parity, or drops some elements and keeps others, the result has differed
-    // from C's on the replayed components
-    if s.doubtful & 5 != 0 {
+    // where symmetry leaves an undefined parity, or drops only part of a set of equivalent elements, the result has
+    // differed from C's on the replayed components
+    if std::env::var_os("STEREO_WHY").is_some() {
+        eprintln!("WHY stereo doubtful {} dropped {:?} listed {:?}", s.doubtful, s.dropped, s.listed);
+    }
+    // C stops with a canonicalisation error on some structures where bonds are dropped and other elements stay
+    // (ext 2188); which ones is not known
+    // (a dropped element with no equivalent atom is no symmetry decision: the wedge probes found C keeping one)
+    if s.doubtful & 9 != 0 || (s.doubtful & 4 != 0 && s.dropped.iter().any(|d| d.0 || d.1 < 2)) {
         if std::env::var_os("STEREO_WHY").is_some() {
             eprintln!("WHY doubtful {}", s.doubtful);
         }

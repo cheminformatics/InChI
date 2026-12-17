@@ -13,6 +13,7 @@
 #   CANON <taut pass 0|1> atoms=<n> groups=<n>   then the result of C's canonical numbering, in canonical order:
 #   ORD <n> <orig numbers>, SYM <n> <symmetry ranks>, CT <len> <connection table>, TCT <len> <mobile-group table>
 #   GEOM <pass> atoms=<n> removed=<h>, then per atom X <i> x y z p=<geometric parity> <stereo bond neighbour>:<parity>:<z_prod>:<position>...,
+#   RMV centre <canonical number> | RMV bond <hi> <lo>: an element C drops as not stereogenic by symmetry (before STEREO)
 #   per removed explicit H: RH <neighbour> <bond stereo> <isotope> x y z; STEREO/SC/SCI/SB: the final stereo tables
 # <i> and neighbours are 0-based positions in the component, <orig> is the 1-based input atom number.
 set -e
@@ -152,6 +153,34 @@ for pass_, natoms, nrh in (('TAUT_YES', 'num_taut_at', 'num_removed_H_taut'), ('
                            % (pass_, pass_, pass_, natoms, nrh)) + src[m.end():]
 i = src.index('\nint  Create_INChI')
 src = src[:i] + helper + src[i:]
+if '#include <stdlib.h>' not in src:
+    src = '#include <stdio.h>\n#include <stdlib.h>\n' + src
+open(p, 'w', encoding='latin-1').write(src)
+PY
+python3 - "$w/INCHI_BASE/src/ichimap2.c" <<'PY'
+import sys
+p = sys.argv[1]; src = open(p, encoding='latin-1').read()
+# C's removal of elements that are not stereogenic by symmetry: RMV centre <canonical number> / RMV bond <hi> <lo>
+a = '                            if (!RemoveOneStereoBond(at, i1, /* atom number*/ n1 /* stereo bond ord. number*/))'
+assert src.count(a) == 1
+src = src.replace(a, '                            if (getenv("NORM_DUMP")) fprintf(stderr, "RMV bond %d %d\\n", (int)nCanonRank[i1], (int)nCanonRank[opposite_atom]);\n' + a)
+b = '                                    RemoveOneStereoCenter(at, i /* atom number*/);'
+assert src.count(b) == 1
+src = src.replace(b, '                                    if (getenv("NORM_DUMP")) fprintf(stderr, "RMV centre %d\\n", (int)nCanonRank[i]);\n' + b)
+if '#include <stdlib.h>' not in src:
+    src = '#include <stdio.h>\n#include <stdlib.h>\n' + src
+open(p, 'w', encoding='latin-1').write(src)
+PY
+python3 - "$w/INCHI_BASE/src/ichicans.c" <<'PY'
+import sys
+p = sys.argv[1]; src = open(p, encoding='latin-1').read()
+# the removal by known symmetry: the same RMV lines, with a K
+a = '                if (!RemoveOneStereoBond( at, i1, /* atom number*/ n1 /* stereo bond number*/ ))'
+assert src.count(a) == 1
+src = src.replace(a, '                if (getenv("NORM_DUMP")) fprintf(stderr, "RMV bond %d %d K\\n", (int)nCanonRank[i1], (int)nCanonRank[opposite_atom]);\n' + a)
+b = '                        at[i].parity = 0; /*  remove parity */\n                        at[i].stereo_atom_parity = 0;\n                        at[i].final_parity = 0;'
+assert src.count(b) == 1
+src = src.replace(b, '                        if (getenv("NORM_DUMP")) fprintf(stderr, "RMV centre %d K\\n", (int)nCanonRank[i]);\n' + b)
 if '#include <stdlib.h>' not in src:
     src = '#include <stdio.h>\n#include <stdlib.h>\n' + src
 open(p, 'w', encoding='latin-1').write(src)

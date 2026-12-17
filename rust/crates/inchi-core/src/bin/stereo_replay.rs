@@ -21,6 +21,10 @@ struct Component {
     inverted: Descriptors,
     inversion: i8,
     complete: bool,
+    /// C's symmetry ranks and the elements it dropped as not stereogenic (is a bond, canonical number)
+    sym: Vec<u16>,
+    rmv: Vec<(bool, usize)>,
+    pending: Vec<(bool, usize)>,
 }
 
 fn pairs(f: &[&str]) -> Vec<(u16, u8)> {
@@ -40,6 +44,7 @@ fn main() {
     let mut classes: BTreeMap<String, u64> = BTreeMap::new();
     let (mut components, mut agreed, mut stereo_components, mut stereo_agreed) = (0u64, 0u64, 0u64, 0u64);
     let mut table_classes: BTreeMap<String, u64> = BTreeMap::new();
+    let mut removal_classes: BTreeMap<String, u64> = BTreeMap::new();
     for path in &args {
         let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let mut c = Component::default();
@@ -51,6 +56,14 @@ fn main() {
                 components += 1;
                 let result = canonical_stereo_of(&c.atoms, &c.info, &ours);
                 let doubtful = result.as_ref().map_or(0, |s| s.doubtful);
+                if let Ok(s) = &result {
+                    let mut theirs: Vec<(bool, usize)> = c.rmv.iter().map(|&(bond, k)| (bond, c.sym.iter().filter(|&&r| r == c.sym[k - 1]).count())).collect();
+                    let mut ours = s.dropped.clone();
+                    theirs.sort();
+                    ours.sort();
+                    let key = format!("removals {} (doubtful {doubtful}){}", if theirs == ours { "same" } else { "differ" }, if theirs.is_empty() && ours.is_empty() { " none" } else { "" });
+                    *removal_classes.entry(key).or_default() += 1;
+                }
                 let class = match result {
                     Ok(s) if s.listed.bonds != c.table.bonds => "bond table".to_string(),
                     Ok(s) if s.listed.centres != c.table.centres => "centre table".to_string(),
@@ -67,7 +80,7 @@ fn main() {
                     stereo_agreed += u64::from(listed);
                 } else {
                     if std::env::var_os("SHOW_WRONG").is_some_and(|w| class.contains(&*w.to_string_lossy())) {
-                        println!("WRONG {class}: {path} record {record}\n  C {:?}\n  R {:?}", c.table, canonical_stereo_of(&c.atoms, &c.info, &ours).map(|s| (s.listed, s.doubtful)));
+                        println!("WRONG {class}: {path} record {record}\n  C {:?} removed {:?} sym {:?}\n  R {:?}", c.table, c.rmv, c.sym, canonical_stereo_of(&c.atoms, &c.info, &ours).map(|s| (s.listed, s.doubtful, s.dropped)));
                     }
                     let count = table_classes.entry(class.clone()).or_default();
                     if verbose && *count == 0 {
@@ -124,6 +137,14 @@ fn main() {
                 }
                 "A" if output => c.atoms.push(parse_atom(&line)),
                 "GEOM" => pass1 = f[0] == "1",
+                "RMV" => c.pending.push((f[0] == "bond", num(f[1]))),
+                "CANON" => {
+                    let pending = std::mem::take(&mut c.pending);
+                    if f[0] == "1" {
+                        c.rmv = pending;
+                    }
+                }
+                "SYM" if pass1 => c.sym = f[1..].iter().map(|v| num(v)).collect(),
                 "T" => {
                     let value = |s: &str| num::<u16>(s.split_once('=').unwrap().1);
                     c.info.groups.push(TGroup { id: num(f[0]), mobile: value(f[1]), negative: value(f[2]) });
@@ -162,6 +183,9 @@ fn main() {
         println!("  {class}: {count}");
     }
     println!("{agreed} of {components} components with C's stereo tables; {stereo_agreed} of {stereo_components} that list stereo");
+    for (class, count) in removal_classes {
+        println!("  {class}: {count}");
+    }
     for (class, count) in table_classes {
         println!("  {class}: {count}");
     }

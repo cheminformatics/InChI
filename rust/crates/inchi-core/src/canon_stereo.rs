@@ -23,6 +23,8 @@ pub struct Stereo {
     /// symmetry decided something here in a way that does not always agree with C: an element was dropped as not
     /// stereogenic, or an undefined parity stands among equivalent numberings
     pub doubtful: u8,
+    /// the elements left out as not stereogenic: (is a bond, number of atoms equivalent to its first atom)
+    pub dropped: Vec<(bool, usize)>,
 }
 
 const CALCULATE: u8 = 6;
@@ -104,7 +106,7 @@ fn unmark_non_stereo(atoms: &[Atom], class: &[u16], parity: &mut [u8], bonds: &m
 }
 
 /// One stereo element, in terms of atoms.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Element {
     Centre(usize),
     /// the two ends of a bond or cumulene
@@ -264,7 +266,36 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
         let any = model.any_parity();
         let mut i = 0;
         while i < n {
-            if present[i] && lowest(&any, Some(i), &present).0 == lowest(&any, None, &present).0 {
+            // C swaps two equivalent neighbours of the element itself: only numberings that leave its atoms in place count
+            let fixed = |rank: &[u16]| match model.elements[i] {
+                Element::Centre(c) => rank[c] == numberings[0][c],
+                Element::Bond(a, b) => rank[a] == numberings[0][a] && rank[b] == numberings[0][b],
+            };
+            let plain = any.descriptors(&numberings[0], None, &present).0;
+            // C's exception (trimethylcyclopropane): the swapped neighbours of a centre are themselves present centres
+            // equivalent to it, so the swap permutes stereogenic elements and the centre stays
+            let permutes_equivalent = |rank: &[u16]| match model.elements[i] {
+                Element::Centre(c) => {
+                    let moved: Vec<usize> = atoms[c].neighbor.iter().map(|&u| u as usize).filter(|&u| rank[u] != numberings[0][u]).collect();
+                    moved.len() >= 2
+                        && moved.iter().all(|&u| class[u] == class[c] && (0..n).any(|j| present[j] && model.elements[j] == Element::Centre(u)))
+                }
+                Element::Bond(a, b) => {
+                    let pair = |x: usize, y: usize| (class[x].min(class[y]), class[x].max(class[y]));
+                    let mine = pair(a, b);
+                    let moved = |end: usize| -> usize {
+                        atoms[end]
+                            .neighbor
+                            .iter()
+                            .map(|&u| u as usize)
+                            .filter(|&u| u != a && u != b && rank[u] != numberings[0][u])
+                            .filter(|&u| (0..n).any(|j| present[j] && matches!(model.elements[j], Element::Bond(x, y) if (x == u || y == u) && pair(x, y) == mine)))
+                            .count()
+                    };
+                    moved(a) + moved(b) >= 2
+                }
+            };
+            if present[i] && numberings.iter().any(|r| fixed(r) && any.descriptors(r, Some(i), &present).0 == plain && !permutes_equivalent(r)) {
                 present[i] = false;
                 i = 0;
                 continue;
@@ -292,8 +323,21 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
         std::mem::swap(&mut absolute, &mut inverted);
     }
     let undefined = absolute.centres.iter().any(|c| !well_defined(c.1)) || absolute.bonds.iter().any(|b| !well_defined(b.2));
+    // equivalent elements are dropped together or not at all
+    let kind = |e: Element| match e {
+        Element::Centre(c) => (class[c], u16::MAX),
+        Element::Bond(a, b) => (class[a].min(class[b]), class[a].max(class[b])),
+    };
+    let partial = (0..n).any(|i| !present[i] && (0..n).any(|j| present[j] && kind(model.elements[j]) == kind(model.elements[i])));
     let dropped = present.iter().filter(|&&p| !p).count();
     let left = present.len() - dropped;
-    let doubtful = if numberings.len() > 1 { u8::from(undefined) + 2 * u8::from(dropped > 0) + 4 * u8::from(dropped > 0 && left > 0) } else { 0 };
-    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful }
+    let doubtful = if numberings.len() > 1 { u8::from(undefined) + 2 * u8::from(dropped > 0) + 4 * u8::from(dropped > 0 && left > 0) + 8 * u8::from(partial) } else { 0 };
+    let dropped = (0..n)
+        .filter(|&i| !present[i])
+        .map(|i| match model.elements[i] {
+            Element::Centre(c) => (false, class.iter().filter(|&&x| x == class[c]).count()),
+            Element::Bond(a, _) => (true, class.iter().filter(|&&x| x == class[a]).count()),
+        })
+        .collect();
+    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful, dropped }
 }
