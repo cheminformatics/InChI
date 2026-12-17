@@ -430,3 +430,252 @@ pub fn set_known_bond_parities(k: &Known, bond_parity: &mut [Vec<u8>]) -> Option
     }
     Some(num_set)
 }
+
+
+/// `MarkKnownEqualStereoBondParities`: marks bond parities `KNOWN_PARITIES_EQL`; the number of bonds marked, or `None`
+/// for C's `CT_STEREOCOUNT_ERR`.
+pub fn mark_known_equal_bond_parities(k: &Known, bond_parity: &mut [Vec<u8>]) -> Option<usize> {
+    let n = k.parity.len();
+    let mut num_set = 0;
+    for i1 in 0..n {
+        if k.parity[i1] == 0 || k.bonds[i1].is_empty() {
+            continue;
+        }
+        let rank1 = k.rank[i1];
+        let num_neigh1 = k.neighbor[i1].len();
+        for n1 in 0..k.bonds[i1].len() {
+            let i2 = k.bonds[i1][n1].0 as usize;
+            let rank2 = k.rank[i2];
+            if rank2 < rank1 || (rank2 == rank1 && i1 < i2) {
+                continue;
+            }
+            let mut different: i8 = -1;
+            if bond_parity[i1][n1] & KNOWN_PARITIES_EQL != 0 {
+                continue;
+            }
+            let n2 = k.bonds[i2].iter().position(|b| b.0 as usize == i1)?;
+            if bond_parity[i1][n1] != bond_parity[i2][n2] {
+                return None;
+            }
+            let parity_val = bond_parity[i1][n1] & BITS_PARITY;
+            let cumulene_len = chain_len(bond_parity[i1][n1]);
+            let (pos1, pos2) = (k.bonds[i1][n1].2 as usize, k.bonds[i2][n2].2 as usize);
+            let neigh1_rank = k.rank[k.neighbor[i1][pos1] as usize];
+            let neigh2_rank = k.rank[k.neighbor[i2][pos2] as usize];
+            let num_neigh2 = k.neighbor[i2].len();
+            for k1 in (0..n).filter(|&x| k.rank[x] == rank1) {
+                if k.neighbor[k1].len() != num_neigh1 {
+                    return None;
+                }
+                for m1 in 0..num_neigh1 {
+                    let mut k2 = k.neighbor[k1][m1] as usize;
+                    if k.rank[k2] != neigh1_rank {
+                        continue;
+                    }
+                    let mut prev = k1;
+                    if cumulene_len > 0 {
+                        let mut next = k2;
+                        let mut len = 0;
+                        while len < cumulene_len {
+                            if k.neighbor[next].len() == 2 && k.num_h[next] == 0 {
+                                let j = usize::from(k.neighbor[next][0] as usize == prev);
+                                prev = next;
+                                next = k.neighbor[next][j] as usize;
+                            } else {
+                                break;
+                            }
+                            len += 1;
+                        }
+                        if len != cumulene_len || rank2 != k.rank[next] {
+                            continue;
+                        }
+                        if neigh2_rank != k.rank[prev] {
+                            return None;
+                        }
+                        k2 = next;
+                    }
+                    if k.neighbor[k2].len() != num_neigh2 {
+                        return None;
+                    }
+                    if !k.neighbor[k2].iter().any(|&u| u as usize == prev) {
+                        return None;
+                    }
+                    let Some(s1) = k.bonds[k1].iter().position(|b| b.0 as usize == k2) else {
+                        different = 1;
+                        continue;
+                    };
+                    let s2 = k.bonds[k2].iter().position(|b| b.0 as usize == k1)?;
+                    if bond_parity[k1][s1] != bond_parity[k2][s2] {
+                        different = 1;
+                        continue;
+                    }
+                    if bond_parity[k1][s1] & BITS_PARITY != parity_val {
+                        different = 1;
+                        continue;
+                    }
+                    if different < 0 {
+                        different = 0;
+                    }
+                }
+            }
+            if different == 0 && known(parity_val) {
+                for k1 in (0..n).filter(|&x| k.rank[x] == rank1) {
+                    for s1 in 0..k.bonds[k1].len() {
+                        let k2 = k.bonds[k1][s1].0 as usize;
+                        if k.rank[k2] == rank2 {
+                            let s2 = k.bonds[k2].iter().position(|b| b.0 as usize == k1)?;
+                            let b1 = bond_parity[k1][s1] & KNOWN_PARITIES_EQL == 0;
+                            let b2 = bond_parity[k2][s2] & KNOWN_PARITIES_EQL == 0;
+                            if b1 && b2 {
+                                bond_parity[k1][s1] |= KNOWN_PARITIES_EQL;
+                                bond_parity[k2][s2] |= KNOWN_PARITIES_EQL;
+                                num_set += 1;
+                            } else if b1 || b2 {
+                                return None;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Some(num_set)
+}
+
+/// `RemoveKnownNonStereoBondParities`: the bonds (first atom, bond index) C removes, with the state they are removed from.
+/// `bond_parity` holds the parities of `Known::bonds`; removed bonds are reported, not deleted.
+pub fn remove_known_non_stereo_bonds(k: &Known, stereo_atom_parity: &[u8], bond_parity: &[Vec<u8>]) -> Option<Vec<(usize, usize)>> {
+    let n = k.parity.len();
+    let mut removed = Vec::new();
+    for i1 in 0..n {
+        if k.neighbor[i1].len() != 3 || k.bonds[i1].is_empty() {
+            continue;
+        }
+        for n1 in 0..k.bonds[i1].len() {
+            let p = bond_parity[i1][n1] & BITS_PARITY;
+            if p != PARITY_CALC && well_defined(p) {
+                continue;
+            }
+            let pos = k.bonds[i1][n1].2 as usize;
+            let neigh: Vec<u16> = (0..3).filter(|&x| x != pos).map(|x| k.neighbor[i1][x]).collect();
+            if neigh.len() != 2 || k.rank[neigh[0] as usize] != k.rank[neigh[1] as usize] {
+                continue;
+            }
+            if k.ring_system[i1] == k.ring_system[neigh[0] as usize] {
+                continue;
+            }
+            let mut visited = (vec![0u16; n], vec![0u16; n]);
+            visited.0[i1] = 1;
+            visited.1[i1] = 1;
+            if paths_identical(k, stereo_atom_parity, i1 as u16, neigh[0], i1 as u16, neigh[1], &mut visited, 1) != 0 {
+                removed.push((i1, n1));
+            }
+        }
+    }
+    Some(removed)
+}
+
+/// What the known step of C leaves, per stage, for a comparison with the dump.
+#[derive(Default, Debug, PartialEq)]
+pub struct KnownResult {
+    pub sap_set: Vec<u8>,
+    pub sap_marked: Vec<u8>,
+    pub bond_set: Vec<Vec<u8>>,
+    pub bond_marked: Vec<Vec<u8>>,
+    /// atoms whose parity was removed, and removed bonds as (atom, far atom), in C's order
+    pub centres: Vec<usize>,
+    pub bonds: Vec<(usize, usize)>,
+}
+
+/// The whole known step on an owned state: `FillOutStereoParities`' calls in C's order.
+/// `bonds[i]`: (far atom, parity with flags, position); returns `None` where C would signal an error.
+pub fn known_pass(base: &Known, sap: &mut Vec<u8>, bonds: &mut Vec<Vec<(u16, u8, u8)>>, z_prod: &mut Vec<Vec<i16>>) -> Option<KnownResult> {
+    let n = base.parity.len();
+    let mut parity = base.parity.to_vec();
+    let mut result = KnownResult::default();
+    let view = |parity: &[u8], bonds: &[Vec<(u16, u8, u8)>], z: &[Vec<i16>], f: &mut dyn FnMut(&Known) -> Option<()>| -> Option<()> {
+        let on_bond: Vec<bool> = bonds.iter().map(|b| !b.is_empty()).collect();
+        let k = Known { neighbor: base.neighbor, parity, on_stereo_bond: &on_bond, rank: base.rank, canon: base.canon, ring_system: base.ring_system, bonds, z_prod: z, num_h: base.num_h };
+        f(&k)
+    };
+    view(&parity, bonds, z_prod, &mut |k| {
+        set_known_centre_parities(k, sap)?;
+        result.sap_set = sap.clone();
+        mark_known_equal_centre_parities(k, sap);
+        Some(())
+    })?;
+    let mut bp: Vec<Vec<u8>> = bonds.iter().map(|b| b.iter().map(|x| x.1).collect()).collect();
+    view(&parity, bonds, z_prod, &mut |k| {
+        set_known_bond_parities(k, &mut bp)?;
+        result.bond_set = bp.clone();
+        mark_known_equal_bond_parities(k, &mut bp)?;
+        result.bond_marked = bp.clone();
+        Some(())
+    })?;
+    for (i, b) in bonds.iter_mut().enumerate() {
+        for (j, x) in b.iter_mut().enumerate() {
+            x.1 = bp[i][j];
+        }
+    }
+    // the centre marking comes before the bond functions in C, but only reads centres
+    result.sap_marked = sap.clone();
+    loop {
+        let mut removed_now = 0;
+        let mut centres = Vec::new();
+        view(&parity, bonds, z_prod, &mut |k| {
+            centres = remove_known_non_stereo_centres(k, sap);
+            Some(())
+        })?;
+        for &i in &centres {
+            parity[i] = 0;
+        }
+        removed_now += centres.len();
+        result.centres.extend(centres);
+        let mut gone = Vec::new();
+        let sap_now = sap.clone();
+        view(&parity, bonds, z_prod, &mut |k| {
+            gone = remove_known_non_stereo_bonds(k, &sap_now, &bp)?;
+            Some(())
+        })?;
+        // delete the bonds at both ends (`RemoveOneStereoBond`)
+        for &(i1, n1) in gone.iter().rev() {
+            let _ = n1;
+            let _ = i1;
+        }
+        let mut seen: Vec<(usize, usize)> = Vec::new();
+        for (i1, n1) in gone {
+            // the bond list may have shifted after an earlier removal at the same atom
+            let far = bonds_far(&seen, bonds, i1, n1);
+            let Some(far) = far else { continue };
+            let Some(m) = bonds[far].iter().position(|b| b.0 as usize == i1) else { return None };
+            bonds[i1].remove(n1_after(&seen, i1, n1));
+            z_prod[i1].remove(n1_after(&seen, i1, n1));
+            bonds[far].remove(m);
+            z_prod[far].remove(m);
+            for a in [i1, far] {
+                if bonds[a].is_empty() {
+                    parity[a] = 0;
+                    sap[a] = 0;
+                }
+            }
+            seen.push((i1, n1));
+            result.bonds.push((i1, far));
+            removed_now += 1;
+        }
+        bp = bonds.iter().map(|b| b.iter().map(|x| x.1).collect()).collect();
+        if removed_now == 0 {
+            break;
+        }
+    }
+    let _ = n;
+    Some(result)
+}
+
+/// Index of bond `n1` of `i1` after the bonds already removed at `i1` in this sweep.
+fn n1_after(seen: &[(usize, usize)], i1: usize, n1: usize) -> usize {
+    n1 - seen.iter().filter(|s| s.0 == i1 && s.1 < n1).count()
+}
+
+fn bonds_far(seen: &[(usize, usize)], bonds: &[Vec<(u16, u8, u8)>], i1: usize, n1: usize) -> Option<usize> {
+    bonds[i1].get(n1_after(seen, i1, n1)).map(|b| b.0 as usize)
+}

@@ -25,8 +25,8 @@ struct Component {
     sym: Vec<u16>,
     rmv: Vec<(bool, usize)>,
     /// the removals of the known pass (`RMV … K`)
-    rmv_known: Vec<(bool, usize)>,
-    pending_known: Vec<(bool, usize)>,
+    rmv_known: Vec<(bool, usize, usize)>,
+    pending_known: Vec<(bool, usize, usize)>,
     pending: Vec<(bool, usize)>,
     /// C's canonical order (original atom numbers), and the centre parities `PAR before|set|marked` (canonical number, stereo_atom_parity, parity)
     ord: Vec<u16>,
@@ -78,46 +78,35 @@ fn known_check(c: &Component) -> String {
         v
     };
     let mut sap = state(&c.par[0]);
-    if set_known_centre_parities(&k, &mut sap).is_none() {
-        return "declined".to_string();
-    }
-    if std::env::var_os("KNOWN_DEBUG").is_some() && sap != state(&c.par[1]) {
-        let theirs = state(&c.par[1]);
-        println!("KNOWN set differs: canon {canon:?} rank {rank:?} before {:?}\n  ours {sap:?}\n  C    {theirs:?}", state(&c.par[0]));
-    }
+    let mut bonds_state = bond_lists.clone();
+    let mut z_state = z_lists.clone();
+    let Some(r) = inchi_core::stereo::known::known_pass(&k, &mut sap, &mut bonds_state, &mut z_state) else { return "declined".to_string() };
     let bstate = |list: &[(u16, u16, u8)]| -> Vec<Vec<u8>> {
         let mut v = vec![Vec::new(); n];
-        for &(a, b, p) in list {
+        for &(a, _, p) in list {
             if let Some(i) = atom_of(a) {
-                let _ = b;
                 v[i].push(p);
             }
         }
         v
     };
-    let mut bp = bond_parity.clone();
-    let bond_set = match set_known_bond_parities(&k, &mut bp) {
-        None => "declined".to_string(),
-        Some(_) => (if bp == bstate(&c.bpar[1]) { "same" } else { "differs" }).to_string(),
-    };
-    if std::env::var_os("KNOWN_DEBUG").is_some() && bond_set == "differs" {
-        println!("KNOWN bond set differs: before {:?} ours {bp:?} C {:?} canon {canon:?}", bond_parity, bstate(&c.bpar[1]));
-    }
-    let ok_set = sap == state(&c.par[1]);
-    mark_known_equal_centre_parities(&k, &mut sap);
-    let ok_mark = sap == state(&c.par[2]);
-    // the removal by known symmetry: the centres only, where C removed no bond that way
-    let mut removed: Vec<usize> = remove_known_non_stereo_centres(&k, &mut sap).into_iter().map(|i| canon[i] as usize).collect();
-    removed.sort_unstable();
-    let mut theirs: Vec<usize> = c.rmv_known.iter().filter(|r| !r.0).map(|r| r.1).collect();
+    let ok = |b: bool| if b { "same" } else { "differs" };
+    let (ok_set, ok_mark) = (r.sap_set == state(&c.par[1]), r.sap_marked == state(&c.par[2]));
+    let (ok_bset, ok_bmark) = (r.bond_set == bstate(&c.bpar[1]), r.bond_marked == bstate(&c.bpar[2]));
+    let mut ours: Vec<(bool, usize, usize)> = r.centres.iter().map(|&i| (false, canon[i] as usize, 0)).collect();
+    ours.extend(r.bonds.iter().map(|&(a, b)| (true, canon[a] as usize, canon[b] as usize)));
+    let mut theirs = c.rmv_known.clone();
+    // C runs the known step again after each improvement of the numbering and logs every run
+    ours.sort_unstable();
+    ours.dedup();
     theirs.sort_unstable();
     theirs.dedup();
-    let removal = if c.rmv_known.iter().any(|r| r.0) { "bond removals".to_string() } else if removed == theirs { "same".to_string() } else { format!("differs") };
-    if std::env::var_os("KNOWN_DEBUG").is_some() && removal == "differs" {
-        println!("KNOWN removal differs: ours {removed:?} C {theirs:?} canon {canon:?} rank {rank:?} sap {:?}", state(&c.par[2]));
-        println!("  neighbours {neighbor:?} ring {ring:?} parity {:?} bonds {on_bond:?} par before {:?}", c.parity, c.par[0]);
+    let ok_removal = ours == theirs;
+    if std::env::var_os("KNOWN_DEBUG").is_some() && !ok_removal {
+        println!("KNOWN removal differs: ours {ours:?} C {theirs:?} canon {canon:?} rank {rank:?}");
     }
-    format!("bond set {bond_set}: set {} mark {} removal {removal}", if ok_set { "same" } else { "differs" }, if ok_mark { "same" } else { "differs" })
+    let _ = (&mut bond_parity, &bstate);
+    format!("set {} mark {} bond set {} bond mark {} removal {}", ok(ok_set), ok(ok_mark), ok(ok_bset), ok(ok_bmark), ok(ok_removal))
 }
 
 fn pairs(f: &[&str]) -> Vec<(u16, u8)> {
@@ -259,7 +248,7 @@ fn main() {
                 "RMV" => {
                     let item = (f[0] == "bond", num(f[1]));
                     if f.last() == Some(&"K") {
-                        c.pending_known.push(item);
+                        c.pending_known.push((item.0, item.1, if item.0 { num(f[2]) } else { 0 }));
                     } else {
                         c.pending.push(item);
                     }
