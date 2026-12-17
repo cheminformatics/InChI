@@ -10,7 +10,33 @@ use std::collections::BTreeMap;
 use std::io::BufRead;
 
 #[derive(Default)]
+struct Try {
+    centre: u16,
+    pair: (u16, u16),
+    ring: bool,
+    mode: u8,
+    ret1: i32,
+    inv: i32,
+    len: u16,
+    /// no removal happened since the state was dumped
+    clean: bool,
+}
+
+/// What C's calculated removal starts from (`CRANK`, `CPAR`, `CBPAR`) and what its attempts returned (`TRY`)
+#[derive(Default)]
+struct Calc {
+    ranks: Vec<(u16, u16)>,
+    cpar: Vec<(u16, u8, u8)>,
+    cbpar: Vec<(u16, u16, u8, u8)>,
+    tries: Vec<Try>,
+    removed: bool,
+}
+
+#[derive(Default)]
 struct Component {
+    runs: Vec<Calc>,
+    pending_runs: Vec<Calc>,
+    pending_calc: Calc,
     atoms: Vec<Atom>,
     xyz: Vec<[f64; 3]>,
     parity: Vec<u8>,
@@ -109,6 +135,64 @@ fn known_check(c: &Component) -> String {
     format!("set {} mark {} bond set {} bond mark {} removal {}", ok(ok_set), ok(ok_mark), ok(ok_bset), ok(ok_bmark), ok(ok_removal))
 }
 
+/// `CreateCheckSymmPaths` in chain mode against the `TRY` lines of the first sweep.
+fn paths_check(c: &Component) -> Vec<&'static str> {
+    c.runs.iter().flat_map(|calc| paths_run(c, calc)).collect()
+}
+
+fn paths_run(c: &Component, calc: &Calc) -> Vec<&'static str> {
+    use inchi_core::stereo::symm_paths::{Paths, Visit, NO_ATOM};
+    let n = c.atoms.len();
+    if std::env::var_os("PATHS_DEBUG").is_some() {
+        let k = calc.tries.iter().filter(|t| t.clean && !t.ring && t.mode == 0).count();
+        println!("PATHS tries {} usable {k} ranks {}", calc.tries.len(), calc.ranks.len());
+    }
+    let mut out = Vec::new();
+    if calc.ranks.len() != n {
+        if std::env::var_os("PATHS_DEBUG").is_some() && !calc.tries.is_empty() {
+            println!("PATHS no ranks: {} ranks for {n} atoms", calc.ranks.len());
+        }
+        return out;
+    }
+    let canon: Vec<u16> = calc.ranks.iter().map(|r| r.1).collect();
+    let symm: Vec<u16> = calc.ranks.iter().map(|r| r.0).collect();
+    let at = |cn: u16| canon.iter().position(|&x| x == cn).unwrap();
+    let neighbor: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
+    let (mut sap, mut par) = (vec![0u8; n], vec![0u8; n]);
+    for &(cn, s, p) in &calc.cpar {
+        sap[at(cn)] = s;
+        par[at(cn)] = p;
+    }
+    let mut bonds: Vec<Vec<(u16, u8, u8)>> = vec![Vec::new(); n];
+    for &(a, b, p, ord) in &calc.cbpar {
+        bonds[at(a)].push((at(b) as u16, p, ord));
+    }
+    let nl: Vec<Vec<u16>> = (0..n).map(|i| {
+        let mut l = neighbor[i].clone();
+        l.sort_by(|&a, &b| (symm[b as usize], canon[b as usize]).cmp(&(symm[a as usize], canon[a as usize])));
+        l
+    }).collect();
+    let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
+    let paths = Paths { neighbor: &neighbor, stereo_atom_parity: &sap, parity: &par, bonds: &bonds, ring_system: &ring, nl: &nl, symm: &symm };
+    for t in calc.tries.iter().filter(|t| t.clean && !t.ring && t.mode == 0) {
+        let (i, j, k) = (at(t.centre) as u16, at(t.pair.0) as u16, at(t.pair.1) as u16);
+        let mut v = Visit::new(n);
+        v.visited1[i as usize] = i + 1;
+        v.visited2[i as usize] = i + 1;
+        v.order1[i as usize] = 1;
+        v.order2[i as usize] = 1;
+        v.length = 1;
+        let mut inv = 0;
+        let ret = paths.create_check(&mut v, i, j, i, k, [i, NO_ATOM], &mut inv);
+        let same_ret = (ret > 0) == (t.ret1 > 0) && (ret > 0 || ret == t.ret1 || (ret <= 0 && t.ret1 <= 0 && ret.min(0) == t.ret1.min(0)));
+        out.push(if ret == t.ret1 && inv == t.inv && v.length == t.len { "same" } else if same_ret && ret != t.ret1 { "ret differs" } else if ret != t.ret1 { "ret1 differs" } else { "inv/len differs" });
+        if std::env::var_os("PATHS_DEBUG").is_some() && ret != t.ret1 {
+            println!("PATHS ours {ret} inv {inv} len {} C ret1 {} inv {} len {} centre {} pair {:?}", v.length, t.ret1, t.inv, t.len, t.centre, t.pair);
+        }
+    }
+    out
+}
+
 fn pairs(f: &[&str]) -> Vec<(u16, u8)> {
     f[1..].iter().map(|t| {
         let (a, b) = t.split_once(':').unwrap();
@@ -141,6 +225,9 @@ fn main() {
                 if !c.par[0].is_empty() {
                     let key = known_check(&c);
                     *removal_classes.entry(format!("known pass: {key}")).or_default() += 1;
+                }
+                for key in paths_check(&c) {
+                    *removal_classes.entry(format!("chain traversal: {key}")).or_default() += 1;
                 }
                 if let Ok(s) = &result {
                     let mut theirs: Vec<(bool, usize)> = c.rmv.iter().map(|&(bond, k)| (bond, c.sym.iter().filter(|&&r| r == c.sym[k - 1]).count())).collect();
@@ -245,7 +332,24 @@ fn main() {
                     }).collect();
                 }
                 "ORD" if pass1 => c.ord = f[1..].iter().map(|v| num(v)).collect(),
+                "CRANK" => { let old = std::mem::take(&mut c.pending_calc); if !old.ranks.is_empty() { c.pending_runs.push(old); } c.pending_calc = Calc { ranks: f.iter().filter(|t| !t.is_empty()).map(|t| { let (a, b) = t.split_once(':').unwrap(); (num(a), num(b)) }).collect(), ..Calc::default() }; }
+                "CPAR" => c.pending_calc.cpar = f.iter().filter(|t| !t.is_empty()).map(|t| { let v: Vec<&str> = t.split(':').collect(); (num(v[0]), num(v[1]), num(v[2])) }).collect(),
+                "CBPAR" => c.pending_calc.cbpar = f.iter().filter(|t| !t.is_empty()).map(|t| {
+                    let v: Vec<&str> = t.split(':').collect();
+                    let (a, b) = v[0].split_once('>').unwrap();
+                    (num(a), num(b), num(v[1]), num(v[2]))
+                }).collect(),
+                "TRY" => {
+                    let field = |k: &str| -> i32 { f.iter().find_map(|t| t.strip_prefix(k)).map_or(0, |v| v.parse().unwrap()) };
+                    if f[0] == "centre" {
+                        let calc = &mut c.pending_calc;
+                        calc.tries.push(Try { centre: num(f[1]), pair: (num(f[2]), num(f[3])), ring: field("ring=") != 0, mode: field("mode=") as u8, ret1: field("ret1="), inv: field("inv="), len: field("len=") as u16, clean: !calc.removed });
+                    }
+                }
                 "RMV" => {
+                    if f.last() != Some(&"K") {
+                        c.pending_calc.removed = true;
+                    }
                     let item = (f[0] == "bond", num(f[1]));
                     if f.last() == Some(&"K") {
                         c.pending_known.push((item.0, item.1, if item.0 { num(f[2]) } else { 0 }));
@@ -259,7 +363,13 @@ fn main() {
                     let pending_known = std::mem::take(&mut c.pending_known);
                     let par = std::mem::take(&mut c.pending_par);
                     let bpar = std::mem::take(&mut c.pending_bpar);
+                    let calc = std::mem::take(&mut c.pending_calc);
+                    if !calc.ranks.is_empty() {
+                        c.pending_runs.push(calc);
+                    }
+                    let runs = std::mem::take(&mut c.pending_runs);
                     if f[0] == "1" {
+                        c.runs = runs;
                         c.rmv = pending;
                         c.rmv_known = pending_known;
                         c.par = par;
