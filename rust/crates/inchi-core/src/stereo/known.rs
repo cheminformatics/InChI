@@ -26,6 +26,147 @@ pub struct Known<'a> {
     pub rank: &'a [u16],
     /// canonical numbers (`nCanonRank`, 1-based)
     pub canon: &'a [u16],
+    /// ring system of every atom (`nRingSystem`)
+    pub ring_system: &'a [u16],
+    /// per atom the stereo bonds it ends: (far atom, `stereo_bond_parity`, position of the bond among the neighbours)
+    pub bonds: &'a [Vec<(u16, u8, u8)>],
+}
+
+/// `MAX_ATOMS + 1` of C: larger than any atom number.
+const NONE: u16 = u16::MAX;
+
+impl Known<'_> {
+    /// Along a stereo bond of `cur` that leaves through the neighbour `n`: its `stereo_bond_parity`.
+    fn bond_to(&self, cur: usize, n: u16) -> Option<u8> {
+        self.bonds[cur].iter().find(|b| self.neighbor[cur][b.2 as usize] == n).map(|b| b.1)
+    }
+
+    /// `GetNextNeighborAndRank`
+    fn next_neighbor(&self, cur: usize, prev: u16, cr: &mut u16) -> Option<u16> {
+        let (mut cr1, mut j1) = (NONE, NONE);
+        for &j in &self.neighbor[cur] {
+            let crj = self.canon[j as usize];
+            if j != prev && cr1 > crj && crj > *cr {
+                cr1 = crj;
+                j1 = j;
+            }
+        }
+        if cr1 != NONE {
+            *cr = cr1;
+            Some(j1)
+        } else {
+            None
+        }
+    }
+
+    /// `GetAndCheckNextNeighbors`
+    fn next_pair(&self, cur: (usize, u16, usize, u16), n: &mut (u16, u16), visited: &(Vec<u16>, Vec<u16>)) -> bool {
+        let (cur1, prev1, cur2, prev2) = cur;
+        let mut cr1 = if n.0 == NONE { 0 } else { self.canon[n.0 as usize] };
+        let mut cr2 = if n.1 == NONE { 0 } else { self.canon[n.1 as usize] };
+        let (Some(n1), Some(n2)) = (self.next_neighbor(cur1, prev1, &mut cr1), self.next_neighbor(cur2, prev2, &mut cr2)) else { return false };
+        *n = (n1, n2);
+        if self.rank[n1 as usize] != self.rank[n2 as usize] || visited.0[n1 as usize] != visited.1[n2 as usize] {
+            return false;
+        }
+        let (b1, b2) = (self.bond_to(cur1, n1), self.bond_to(cur2, n2));
+        if b1.is_some() != b2.is_some() {
+            return false;
+        }
+        if let (Some(p1), Some(p2)) = (b1, b2) {
+            if p1 != p2 || !well_defined(p1 & BITS_PARITY) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// `PathsHaveIdenticalKnownParities`: the path length, 0 when the paths differ.
+fn paths_identical(k: &Known, sap: &[u8], prev1: u16, cur1: u16, prev2: u16, cur2: u16, visited: &mut (Vec<u16>, Vec<u16>), mut length: u16) -> u16 {
+    length += 1;
+    visited.0[cur1 as usize] = length;
+    visited.1[cur2 as usize] = length;
+    let (s1, s2) = (sap[cur1 as usize], sap[cur2 as usize]);
+    if s1 != s2 || (s1 != 0 && !well_defined(s1 & BITS_PARITY)) {
+        return 0;
+    }
+    let valence = k.neighbor[cur1 as usize].len();
+    if valence != k.neighbor[cur2 as usize].len() {
+        return 0;
+    }
+    if valence == 1 {
+        return length;
+    }
+    let cur = (cur1 as usize, prev1, cur2 as usize, prev2);
+    let mut n = (NONE, NONE);
+    for _ in 1..valence {
+        if !k.next_pair(cur, &mut n, visited) {
+            return 0;
+        }
+        if visited.0[n.0 as usize] == 0 {
+            length = paths_identical(k, sap, cur1, n.0, cur2, n.1, visited, length);
+            if length == 0 {
+                return 0;
+            }
+        }
+    }
+    let mut n = (NONE, NONE);
+    for _ in 1..valence {
+        if !k.next_pair(cur, &mut n, visited) {
+            return 0;
+        }
+    }
+    length
+}
+
+/// `RemoveKnownNonStereoCenterParities`: the atoms whose parity C removes (they end with `stereo_atom_parity` 0).
+pub fn remove_known_non_stereo_centres(k: &Known, stereo_atom_parity: &mut [u8]) -> Vec<usize> {
+    let n = k.parity.len();
+    let mut removed = Vec::new();
+    // `parity` of C: cleared for removed atoms
+    let mut parity = k.parity.to_vec();
+    for i in 0..n {
+        if parity[i] == 0 || k.on_stereo_bond[i] {
+            continue;
+        }
+        let sap = stereo_atom_parity[i];
+        if sap & BITS_PARITY != PARITY_CALC && well_defined(sap & BITS_PARITY) {
+            continue;
+        }
+        let num_neigh = k.neighbor[i].len();
+        if num_neigh == 1 {
+            continue;
+        }
+        let neigh_rank: Vec<u16> = k.neighbor[i].iter().map(|&u| k.rank[u as usize]).collect();
+        let mut ord: Vec<usize> = (0..num_neigh).collect();
+        ord.sort_by_key(|&o| (neigh_rank[o], o));
+        let mut j = 1;
+        let mut done = false;
+        while !done && j < num_neigh {
+            if k.ring_system[i] != k.ring_system[k.neighbor[i][ord[j]] as usize] && neigh_rank[ord[j - 1]] == neigh_rank[ord[j]] {
+                let mut kk = j;
+                loop {
+                    let mut visited = (vec![0u16; n], vec![0u16; n]);
+                    visited.0[i] = 1;
+                    visited.1[i] = 1;
+                    if paths_identical(k, stereo_atom_parity, i as u16, k.neighbor[i][ord[j - 1]], i as u16, k.neighbor[i][ord[kk]], &mut visited, 1) != 0 {
+                        parity[i] = 0;
+                        stereo_atom_parity[i] = 0;
+                        removed.push(i);
+                        done = true;
+                        break;
+                    }
+                    kk += 1;
+                    if !(kk < num_neigh && neigh_rank[ord[j - 1]] == neigh_rank[ord[kk]]) {
+                        break;
+                    }
+                }
+            }
+            j += 1;
+        }
+    }
+    removed
 }
 
 /// Inversion count of a slice (the transpositions `insertions_sort` counts).

@@ -24,6 +24,9 @@ struct Component {
     /// C's symmetry ranks and the elements it dropped as not stereogenic (is a bond, canonical number)
     sym: Vec<u16>,
     rmv: Vec<(bool, usize)>,
+    /// the removals of the known pass (`RMV … K`)
+    rmv_known: Vec<(bool, usize)>,
+    pending_known: Vec<(bool, usize)>,
     pending: Vec<(bool, usize)>,
     /// C's canonical order (original atom numbers), and the centre parities `PAR before|set|marked` (canonical number, stereo_atom_parity, parity)
     ord: Vec<u16>,
@@ -36,7 +39,7 @@ struct Component {
 
 /// The known-parities step of C on the state before it (`PAR before`), compared with `PAR set` and `PAR marked`.
 fn known_check(c: &Component) -> String {
-    use inchi_core::stereo::known::{mark_known_equal_centre_parities, set_known_centre_parities, Known};
+    use inchi_core::stereo::known::{mark_known_equal_centre_parities, remove_known_non_stereo_centres, set_known_centre_parities, Known};
     let n = c.atoms.len();
     if c.ranks.len() != n {
         return "no ranks".to_string();
@@ -45,7 +48,11 @@ fn known_check(c: &Component) -> String {
     let neighbor: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
     let on_bond: Vec<bool> = c.bonds.iter().map(|b| !b.is_empty()).collect();
     let rank: Vec<u16> = c.ranks.iter().map(|r| r.0).collect();
-    let k = Known { neighbor: &neighbor, parity: &c.parity, on_stereo_bond: &on_bond, rank: &rank, canon: &canon };
+    let ring: Vec<u16> = if std::env::var_os("RING_ZERO").is_some() { vec![0; n] } else { c.atoms.iter().map(|a| a.ring_system).collect() };
+    let bonds: Vec<Vec<(u16, u8, u8)>> = c.bonds.iter().map(|l| l.iter().map(|b| (b.other, b.parity, b.position)).collect()).collect();
+    // C's `parity` at this point: only atoms with a `stereo_atom_parity` are listed; the others have none left
+    let held: Vec<u8> = (0..n).map(|i| c.par[0].iter().find(|e| e.0 == canon[i]).map_or(0, |e| e.2)).collect();
+    let k = Known { neighbor: &neighbor, parity: &held, on_stereo_bond: &on_bond, rank: &rank, canon: &canon, ring_system: &ring, bonds: &bonds };
     let state = |list: &[(u16, u8, u8)]| {
         let mut v = vec![0u8; n];
         for &(cn, sap, _) in list {
@@ -56,10 +63,6 @@ fn known_check(c: &Component) -> String {
         v
     };
     let mut sap = state(&c.par[0]);
-    // the parity C holds per atom must be the geometric one
-    if c.par[0].iter().any(|&(cn, _, p)| canon.iter().position(|&x| x == cn).is_none_or(|i| c.parity[i] != p)) {
-        return "parity differs from GEOM".to_string();
-    }
     if set_known_centre_parities(&k, &mut sap).is_none() {
         return "declined".to_string();
     }
@@ -70,7 +73,18 @@ fn known_check(c: &Component) -> String {
     let ok_set = sap == state(&c.par[1]);
     mark_known_equal_centre_parities(&k, &mut sap);
     let ok_mark = sap == state(&c.par[2]);
-    format!("set {} mark {}", if ok_set { "same" } else { "differs" }, if ok_mark { "same" } else { "differs" })
+    // the removal by known symmetry: the centres only, where C removed no bond that way
+    let mut removed: Vec<usize> = remove_known_non_stereo_centres(&k, &mut sap).into_iter().map(|i| canon[i] as usize).collect();
+    removed.sort_unstable();
+    let mut theirs: Vec<usize> = c.rmv_known.iter().filter(|r| !r.0).map(|r| r.1).collect();
+    theirs.sort_unstable();
+    theirs.dedup();
+    let removal = if c.rmv_known.iter().any(|r| r.0) { "bond removals".to_string() } else if removed == theirs { "same".to_string() } else { format!("differs") };
+    if std::env::var_os("KNOWN_DEBUG").is_some() && removal == "differs" {
+        println!("KNOWN removal differs: ours {removed:?} C {theirs:?} canon {canon:?} rank {rank:?} sap {:?}", state(&c.par[2]));
+        println!("  neighbours {neighbor:?} ring {ring:?} parity {:?} bonds {on_bond:?} par before {:?}", c.parity, c.par[0]);
+    }
+    format!("set {} mark {} removal {removal}", if ok_set { "same" } else { "differs" }, if ok_mark { "same" } else { "differs" })
 }
 
 fn pairs(f: &[&str]) -> Vec<(u16, u8)> {
@@ -201,12 +215,22 @@ fn main() {
                     }).collect();
                 }
                 "ORD" if pass1 => c.ord = f[1..].iter().map(|v| num(v)).collect(),
-                "RMV" => c.pending.push((f[0] == "bond", num(f[1]))),
+                "RMV" => {
+                    let item = (f[0] == "bond", num(f[1]));
+                    if f.last() == Some(&"K") {
+                        c.pending_known.push(item);
+                    } else {
+                        c.pending.push(item);
+                    }
+                }
+                "RMVK" => {}
                 "CANON" => {
                     let pending = std::mem::take(&mut c.pending);
+                    let pending_known = std::mem::take(&mut c.pending_known);
                     let par = std::mem::take(&mut c.pending_par);
                     if f[0] == "1" {
                         c.rmv = pending;
+                        c.rmv_known = pending_known;
                         c.par = par;
                         c.ranks = std::mem::take(&mut c.pending_ranks);
                     }
