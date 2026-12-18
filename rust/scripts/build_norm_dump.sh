@@ -61,6 +61,11 @@ static void dump_geometry(int pass, const inp_ATOM *o, const sp_ATOM *sp, int nu
             fprintf(stderr, " %d:%d:%d:%d", (int)sp[k].stereo_bond_neighbor[m] - 1, (int)sp[k].stereo_bond_parity[m],
                 (int)sp[k].stereo_bond_z_prod[m], (int)sp[k].stereo_bond_ord[m]);
         fprintf(stderr, "\n");
+        fprintf(stderr, "Y %d p2=%d", k, (int)sp[k].parity2);
+        for (m = 0; m < MAX_NUM_STEREO_BONDS && sp[k].stereo_bond_neighbor2[m]; m++)
+            fprintf(stderr, " %d:%d:%d:%d", (int)sp[k].stereo_bond_neighbor2[m] - 1, (int)sp[k].stereo_bond_parity2[m],
+                (int)sp[k].stereo_bond_z_prod2[m], (int)sp[k].stereo_bond_ord2[m]);
+        fprintf(stderr, "\n");
     }
     for (k = num_atoms; k < num_atoms + nrh; k++)
         fprintf(stderr, "RH %d %d %d %.17g %.17g %.17g\n", (int)o[k].neighbor[0], (int)o[k].bond_stereo[0],

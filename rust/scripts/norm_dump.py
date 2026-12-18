@@ -20,7 +20,7 @@ def run(i):
         except FileNotFoundError:
             inchi = []
         res.append((p.returncode, inchi, p.stderr.decode('latin1')))
-    lines = [l for l in res[1][2].splitlines() if re.match(r'(IN|OUT|A|T|CHANGED|CANON|ORD|SYM|CT|TCT|GEOM|X|RH|STEREO|SC|SCI|SB|ISTEREO|ISC|ISCI|ISB) \d|RMV (centre|bond) \d|CALC centre \d|TRY (centre|bond) \d|TIE centre|CTC|CTD|CRANK \d|CPAR|CBPAR|CNL|PAR (before|set|marked)|BPAR (before|set|marked)|RANKS \d', l)]
+    lines = [l for l in res[1][2].splitlines() if re.match(r'(IN|OUT|A|T|CHANGED|CANON|ORD|SYM|CT|TCT|GEOM|X|Y|RH|STEREO|SC|SCI|SB|ISTEREO|ISC|ISCI|ISB) \d|RMV (centre|bond) \d|CALC centre \d|TRY (centre|bond) \d|TIE centre|CTC|CTD|CRANK \d|CPAR|CBPAR|CNL|PAR (before|set|marked)|BPAR (before|set|marked)|RANKS \d', l)]
     status = 'same' if res[0][:2] == res[1][:2] else 'DIFFERENT'
     return status, lines
 

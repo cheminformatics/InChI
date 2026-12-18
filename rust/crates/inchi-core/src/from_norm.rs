@@ -217,14 +217,61 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         .flat_map(|(i, a)| a.removed_h.iter().take(a.num_h.max(0) as usize).map(move |h| RemovedH { host: i as u16, stereo: h.stereo, isotope: h.isotope, xyz: h.xyz }))
         .collect();
     let drawn = geometry(atoms, &xyz, &removed);
-    if drawn.parity.iter().all(|&p| p == 0) && drawn.bonds.iter().all(|b| b.is_empty()) {
-        return Ok(());
+    let any = |p: &[u8], b: &[Vec<crate::stereo::geom::Bond>]| p.iter().any(|&x| x != 0) || b.iter().any(|l| !l.is_empty());
+    if std::env::var_os("STEREO_WHY").is_some() {
+        eprintln!("WHY geometry parity {:?} bonds {:?} iso_parity {:?} iso_bonds {:?}", drawn.parity, drawn.bonds, drawn.iso_parity, drawn.iso_bonds);
     }
-    if !c.iso.is_empty() {
-        // isotopic stereo layers are not ported
+    // C's isotopic layer computes a bond parity from a poor dot product (the main layer says undefined): not understood yet
+    if !c.iso.is_empty() && drawn.iso_bonds.iter().flatten().any(|b| b.parity & 7 == 6 && b.z_prod.unsigned_abs() < 50) {
         return iso_err(line!());
     }
-    let s = canonical_stereo_of(atoms, info, &drawn)?;
+    let main_any = any(&drawn.parity, &drawn.bonds);
+    let iso_any = !c.iso.is_empty() && any(&drawn.iso_parity, &drawn.iso_bonds);
+    if !main_any && !iso_any {
+        return Ok(());
+    }
+    let (bstereo, stereo, meso, doubtful_main) = if main_any {
+        let s = canonical_stereo_of(atoms, info, &drawn)?;
+        let (b, t, m) = finish_stereo(&s)?;
+        (b, t, m, true)
+    } else {
+        (Vec::new(), Vec::new(), false, false)
+    };
+    let _ = doubtful_main;
+    if !c.iso.is_empty() && iso_any && std::env::var_os("NO_ISO_STEREO").is_none() {
+        let si = canonical_stereo_of_iso(atoms, info, &drawn)?;
+        if std::env::var_os("STEREO_WHY").is_some() {
+            eprintln!("WHY iso stereo listed {:?} chain {:?}", si.listed, si.chain);
+        }
+        // a stereo bond the symmetry pass drops: C keeps some of those in the isotopic layer (ring bonds, probes)
+        if si.chain.as_ref().map_or(true, |c| c.iter().any(|d| d.0)) || si.dropped.iter().any(|d| d.0) {
+            return iso_err(line!());
+        }
+        let (ib, it, im) = finish_stereo(&si)?;
+        let first_plus = |t: &[(u16, i8)]| t.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
+        let (inv_main, inv_iso) = (first_plus(&stereo), first_plus(&it));
+        let same = ib == bstereo && it == stereo && (stereo.is_empty() || inv_main == inv_iso);
+        if im || meso {
+            return iso_err(line!());
+        }
+        if !same {
+            c.ibstereo = ib;
+            c.istereo = it;
+            c.iinv = inv_iso;
+            c.ilayer = true;
+        }
+    } else if !c.iso.is_empty() && main_any && iso_any {
+        return iso_err(line!());
+    }
+    c.bstereo = bstereo;
+    c.stereo = stereo;
+    c.meso = meso;
+    Ok(())
+}
+
+/// The stereo descriptors as `write_inchi` takes them: bonds, centres (parities already inverted where C's `/m` says
+/// so) and whether the component is meso.
+fn finish_stereo(s: &crate::canon_stereo::Stereo) -> Result<(Vec<(u16, u16, i8)>, Vec<(u16, i8)>, bool), Unsupported> {
     // where symmetry leaves an undefined parity, or drops only part of a set of equivalent elements, the result has
     // differed from C's on the replayed components
     if std::env::var_os("STEREO_WHY").is_some() {
@@ -239,13 +286,14 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         }
         return Err(Unsupported::Stereo);
     }
+    let mut meso = false;
     let symbol = |p: u8| if p == 1 || p == 2 { p as i8 } else { 3 };
-    c.bstereo = s.listed.bonds.iter().map(|&(a, b, p)| (a, b, symbol(p))).collect();
+    let bstereo: Vec<(u16, u16, i8)> = s.listed.bonds.iter().map(|&(a, b, p)| (a, b, symbol(p))).collect();
     let mut centres: Vec<(u16, i8)> = s.listed.centres.iter().map(|&(n, p)| (n, symbol(p))).collect();
     if !centres.is_empty() {
         let flip = |p: u8| if p == 1 || p == 2 { 3 - p } else { p };
         if s.inverted_is_lower == 0 {
-            c.meso = true;
+            meso = true;
         } else {
             // `write_inchi` inverts when the first defined parity is `+`: hand it only what that rule restores
             let mirrored = s.other.bonds == s.listed.bonds && (std::env::var_os("MIRRORED_STRICT").is_none() || s.listed.centres.iter().map(|&(n, p)| (n, flip(p))).eq(s.other.centres.iter().copied()));
@@ -262,8 +310,7 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
             }
         }
     }
-    c.stereo = centres;
-    Ok(())
+    Ok((bstereo, centres, meso))
 }
 
 /// The isotope code of an atom as C orders equivalent atoms by it: (shift of the atomic mass, isotopic H); an atom
@@ -369,7 +416,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
             let nb = &cadj[v];
             for (i, &a) in nb.iter().enumerate() {
                 for &b in &nb[i + 1..] {
-                    if c0[a] == c0[b] && c1[a] != c1[b] && (nb.len() >= 3 || std::env::var_os("ISO_STRICT").is_some()) {
+                    if c0[a] == c0[b] && c1[a] != c1[b] && std::env::var_os("ISO_INDUCED_STRICT").is_some() && (nb.len() >= 3 || std::env::var_os("ISO_STRICT").is_some()) {
                         return iso_err(line!());
                     }
                 }
@@ -397,6 +444,10 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         meso: false,
         pseudo_p: false,
         stereo: Vec::new(),
+        ibstereo: Vec::new(),
+        istereo: Vec::new(),
+        iinv: false,
+        ilayer: false,
         formula: layers::hill_formula(&counts),
         natoms: m,
         nat: order.iter().map(|&a| atoms[a].el_number).collect(),
