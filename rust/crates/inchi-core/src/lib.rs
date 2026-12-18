@@ -2288,14 +2288,15 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
     }
     // tetrahedral stereo (single stereo component only)
     let sc: Vec<usize> = (0..built.len()).filter(|&i| !built[i].stereo.is_empty() || !built[i].bstereo.is_empty()).collect();
-    if sc.len() > 1 && sc.iter().all(|&i| !built[i].meso && !built[i].stereo.iter().any(|x| x.1 == 3)) {
+    let twin = sc.len() == 1 && built.len() > 1 && std::env::var_os("NO_STEREO_ORDER").is_none() && (0..built.len()).any(|j| j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat);
+    if (sc.len() > 1 || twin) && sc.iter().all(|&i| !built[i].meso && !built[i].stereo.iter().any(|x| x.1 == 3)) {
         let nb = built.len();
         let inv_of = |i: usize| built[i].stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
         let ttxt: Vec<String> = (0..nb).map(|i| { let inv = inv_of(i); built[i].stereo.iter().map(|&(n, p)| { let p = if inv && p != 3 { 3 - p } else { p }; format!("{n}{}", match p { 1 => '-', 2 => '+', _ => '?' }) }).collect::<Vec<_>>().join(",") }).collect();
         let btxt: Vec<String> = (0..nb).map(|i| built[i].bstereo.iter().map(|&(h, l, p)| format!("{h}-{l}{}", match p { 1 => '-', 2 => '+', _ => '?' })).collect::<Vec<_>>().join(",")).collect();
         let same_struct = (0..nb).any(|a| (a + 1..nb).any(|b| built[a].ct == built[b].ct && built[a].nat == built[b].nat && (ttxt[a] != ttxt[b] || btxt[a] != btxt[b])));
         let b_dup = (1..nb).any(|a| !btxt[a].is_empty() && btxt[a] == btxt[a - 1]);
-        if !same_struct && !b_dup {
+        if (!same_struct || std::env::var_os("NO_STEREO_ORDER").is_none()) && !b_dup {
             if btxt.iter().any(|x| !x.is_empty()) {
                 s.push_str("/b");
                 s.push_str(&btxt.join(";"));
@@ -2327,6 +2328,11 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
             }
             s.push_str(&iso_sfx); return Ok(s);
         }
+    }
+    if std::env::var_os("WRITE_WHY").is_some() && (sc.len() > 1 || (sc.len() == 1 && built.len() > 1)) {
+        let nb = built.len();
+        let same_ct = (0..nb).any(|a| (a + 1..nb).any(|b| built[a].ct == built[b].ct && built[a].nat == built[b].nat));
+        eprintln!("WRITEWHY sc {} meso {} undefined {} bonds {} same_ct {}", sc.len(), sc.iter().any(|&i| built[i].meso), sc.iter().any(|&i| built[i].stereo.iter().any(|x| x.1 == 3)), sc.iter().any(|&i| !built[i].bstereo.is_empty()), same_ct);
     }
     if sc.len() > 1 || (sc.len() == 1 && built.len() > 1 && (0..built.len()).any(|j| j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat)) {
         { if std::env::var("ST_DEBUG").is_ok() { eprintln!("STEREO {}", line!()); } return Err(Unsupported::Stereo) };
@@ -2767,6 +2773,16 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     }
     if a.charge != 0 && b.charge != 0 {
         return a.charge.cmp(&b.charge);
+    }
+    // identical structures: the one with the larger stereo descriptors first, those without stereo last (as printed,
+    // that is after the inversion that makes the first defined parity `-`)
+    let printed = |c: &Component| -> (Vec<(u16, u16, i8)>, Vec<(u16, i8)>) {
+        let inv = c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
+        (c.bstereo.iter().map(|&(h, l, p)| (h, l, p)).collect(), c.stereo.iter().map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p })).collect())
+    };
+    let o = printed(b).cmp(&printed(a));
+    if o != Equal && std::env::var_os("NO_STEREO_ORDER").is_none() {
+        return o;
     }
     // mirror-image components: C lists the inverted one (/m1) first
     let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
