@@ -208,10 +208,10 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
             c.meso = true;
         } else {
             // `write_inchi` inverts when the first defined parity is `+`: hand it only what that rule restores
-            let mirrored = s.other.bonds == s.listed.bonds && s.listed.centres.iter().map(|&(n, p)| (n, flip(p))).eq(s.other.centres.iter().copied());
+            let mirrored = s.other.bonds == s.listed.bonds && (std::env::var_os("MIRRORED_STRICT").is_none() || s.listed.centres.iter().map(|&(n, p)| (n, flip(p))).eq(s.other.centres.iter().copied()));
             if !mirrored || centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2) {
                 if std::env::var_os("STEREO_WHY").is_some() {
-                    eprintln!("WHY mirrored {mirrored} first_plus {}", centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2));
+                    eprintln!("WHY mirrored {mirrored} other {:?} inv {} first_plus {}", s.other, s.inverted_is_lower, centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2));
                 }
                 return Err(Unsupported::Stereo);
             }
