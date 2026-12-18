@@ -25,6 +25,10 @@ pub struct Stereo {
     pub doubtful: u8,
     /// the elements left out as not stereogenic: (is a bond, number of atoms equivalent to its first atom)
     pub dropped: Vec<(bool, usize)>,
+    /// the removals of the ported chain (`stereo::chain`), in the form of `dropped`; set by `canonical_stereo_of`
+    pub chain: Result<Vec<(bool, usize)>, &'static str>,
+    /// experiment: the distinct chain results over all numberings (`CHAIN_ALL`)
+    pub chain_all: Vec<Vec<(bool, usize)>>,
 }
 
 const CALCULATE: u8 = 6;
@@ -232,10 +236,19 @@ impl Model<'_> {
 
 /// `class`: per atom the lowest number among the equivalent ones. `numberings`: every equivalent numbering
 /// (1-based canonical number per atom).
-pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numberings: &[Vec<u16>]) -> Stereo {
+/// `removed`: the elements the ported chain of C's removal passes drops, as (is a bond, canonical number of an atom
+/// of it) at the numbering `numberings[0]`; without it the flip test below decides.
+pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numberings: &[Vec<u16>], removed: Option<&crate::stereo::chain::Removals>) -> Stereo {
     let mut parity = geometry.parity.clone();
     let mut bonds = geometry.bonds.clone();
-    unmark_non_stereo(atoms, class, &mut parity, &mut bonds);
+    if let Some(r) = removed {
+        parity = r.parity.clone();
+        for (c, list) in bonds.iter_mut().enumerate() {
+            list.retain(|b| r.far[c].contains(&b.other));
+        }
+    } else {
+        unmark_non_stereo(atoms, class, &mut parity, &mut bonds);
+    }
     let mut elements = Vec::new();
     for c in 0..atoms.len() {
         if bonds[c].is_empty() {
@@ -246,7 +259,17 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
             elements.extend(bonds[c].iter().filter(|b| (b.other as usize) < c).map(|b| Element::Bond(c, b.other as usize)));
         }
     }
-    let model = Model { atoms, parity, bonds, elements };
+    let mut model = Model { atoms, parity, bonds, elements };
+    if let Some(r) = removed {
+        // the calculated pass made these parities undefined (bond parities follow from those of their ends)
+        for &number in &r.lowered {
+            if let Some(a) = numberings[0].iter().position(|&x| x as usize == number) {
+                if model.parity[a] != 0 {
+                    model.parity[a] = UNDEFINED;
+                }
+            }
+        }
+    }
     let n = model.elements.len();
     let mut present = vec![true; n];
     let lowest = |model: &Model, flip: Option<usize>, present: &[bool]| {
@@ -262,7 +285,16 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
     };
     // an element whose two parities give the same structure is not stereogenic; for this test a parity the drawing
     // does not define is taken to be defined
-    if numberings.len() > 1 {
+    if let Some(r) = removed {
+        let set = &r.removed;
+        let canon = &numberings[0];
+        for (i, e) in model.elements.iter().enumerate() {
+            present[i] = match *e {
+                Element::Centre(c) => !set.contains(&(false, canon[c] as usize)),
+                Element::Bond(a, b) => !set.contains(&(true, canon[a] as usize)) && !set.contains(&(true, canon[b] as usize)),
+            };
+        }
+    } else if numberings.len() > 1 {
         let any = model.any_parity();
         let mut i = 0;
         while i < n {
@@ -331,7 +363,7 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
     let partial = (0..n).any(|i| !present[i] && (0..n).any(|j| present[j] && kind(model.elements[j]) == kind(model.elements[i])));
     let dropped = present.iter().filter(|&&p| !p).count();
     let left = present.len() - dropped;
-    let doubtful = if numberings.len() > 1 { u8::from(undefined) + 2 * u8::from(dropped > 0) + 4 * u8::from(dropped > 0 && left > 0) + 8 * u8::from(partial) } else { 0 };
+    let doubtful = if let Some(r) = removed { 4 * u8::from(r.calc_bond && left > 0) } else if numberings.len() > 1 { u8::from(undefined) + 2 * u8::from(dropped > 0) + 4 * u8::from(dropped > 0 && left > 0) + 8 * u8::from(partial) } else { 0 };
     let dropped = (0..n)
         .filter(|&i| !present[i])
         .map(|i| match model.elements[i] {
@@ -339,5 +371,5 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
             Element::Bond(a, _) => (true, class.iter().filter(|&&x| x == class[a]).count()),
         })
         .collect();
-    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful, dropped }
+    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful, dropped, chain: Err("not computed"), chain_all: Vec::new() }
 }

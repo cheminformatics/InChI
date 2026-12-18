@@ -315,6 +315,7 @@ pub fn c_parity(nb: &[[f64; 3]], add: bool, num_z: usize, b2d: bool) -> Option<u
 }
 
 pub mod calc;
+pub mod chain;
 pub mod geom;
 pub mod known;
 pub mod parities;

@@ -164,8 +164,6 @@ thread_local! {
 
 /// The known and calculated passes at C's final numbering, from Rust's own geometry: do they find C's removals?
 fn shot_check(c: &Component, ours: &inchi_core::stereo::geom::Geometry) -> String {
-    use inchi_core::stereo::calc::{remove_calculated_non_stereo, Fixed, State};
-    use inchi_core::stereo::known::{known_pass, Known};
     let n = c.atoms.len();
     let Some(last) = c.runs.last() else { return "skipped".to_string() };
     if last.ranks.len() != n || !c.info.groups.is_empty() {
@@ -173,197 +171,16 @@ fn shot_check(c: &Component, ours: &inchi_core::stereo::geom::Geometry) -> Strin
     }
     let canon: Vec<u16> = last.ranks.iter().map(|r| r.1).collect();
     let symm: Vec<u16> = last.ranks.iter().map(|r| r.0).collect();
-    let neighbor: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
-    let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
-    let num_h: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
-    {
-        let rust_centres: Vec<u16> = (0..n).filter(|&i| ours.parity[i] != 0 && ours.bonds[i].is_empty()).map(|i| canon[i]).collect();
-        let c_centres: Vec<u16> = c.par[0].iter().map(|e| e.0).filter(|&cn| ours.bonds[canon.iter().position(|&x| x == cn).unwrap()].is_empty()).collect();
-        let mut rc = rust_centres.clone();
-        let mut cc = c_centres.clone();
-        rc.sort_unstable();
-        cc.sort_unstable();
-        let rust_bonds = (0..n).map(|i| ours.bonds[i].len()).sum::<usize>();
-        let c_bonds = c.bpar[0].len();
-        let key = format!("pre-state centres {} bonds {}", if rc == cc { "same" } else if rc.len() > cc.len() { "C has fewer" } else { "C has more" }, if rust_bonds == c_bonds { "same" } else if rust_bonds > c_bonds { "C has fewer" } else { "C has more" });
-        for &cn in rc.iter().filter(|cn| !cc.contains(cn)) {
-            let i = canon.iter().position(|&x| x == cn).unwrap();
-            let mut r: Vec<u16> = neighbor_ranks(c, i, &symm);
-            r.sort_unstable();
-            let tied = r.windows(2).any(|w| w[0] == w[1]);
-            let terminal_tied = tied && c.atoms[i].neighbor.iter().filter(|&&u| c.atoms[u as usize].neighbor.len() == 1).count() >= 2;
-            let k = format!("extra centre in Rust: valence {} num_h {} tied neighbours {} terminal-tied {}", c.atoms[i].neighbor.len(), c.atoms[i].num_h, tied, terminal_tied);
-            PRE_STATE.with(|m| *m.borrow_mut().entry(k).or_insert(0u64) += 1);
-        }
-        PRE_STATE.with(|m| *m.borrow_mut().entry(key).or_insert(0u64) += 1);
-    }
-    // the port of `UnmarkNonStereo` from Rust's own geometry
-    let unmarked = if c.ranks.len() == n {
-        let rank: Vec<u16> = c.ranks.iter().map(|r| r.0).collect();
-        let endpoint: Vec<bool> = c.atoms.iter().map(|a| a.endpoint != 0).collect();
-        let neigh: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
-        let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
-        let nh: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
-        let u = inchi_core::stereo::unmark::Unmark { neighbor: &neigh, rank: &rank, ring_system: &ring, num_h: &nh, endpoint: &endpoint };
-        let mut par: Vec<u8> = ours.parity.clone();
-        let mut far: Vec<Vec<u16>> = ours.bonds.iter().map(|l| l.iter().map(|b| b.other).collect()).collect();
-        inchi_core::stereo::unmark::unmark_non_stereo(&u, &mut par, &mut far);
-        Some((par, far))
-    } else {
-        None
+    let ours_set = match inchi_core::stereo::chain::removals(&c.atoms, ours, &canon, &symm) {
+        Ok(v) => v.removed,
+        Err(e) => return e.to_string(),
     };
-    if let Some((par, far)) = &unmarked {
-        let mut mine: Vec<u16> = (0..n).filter(|&i| par[i] != 0 && far[i].is_empty()).map(|i| canon[i]).collect();
-        let mut theirs: Vec<u16> = c.par[0].iter().map(|e| e.0).filter(|&cn| ours.bonds[canon.iter().position(|&x| x == cn).unwrap()].is_empty()).collect();
-        mine.sort_unstable();
-        theirs.sort_unstable();
-        let mut mb: Vec<(u16, u16)> = (0..n).flat_map(|i| far[i].iter().map(move |&f| (i, f as usize))).map(|(i, f)| (canon[i], canon[f])).collect();
-        let mut tb: Vec<(u16, u16)> = c.bpar[0].iter().map(|e| (e.0, e.1)).collect();
-        mb.sort_unstable();
-        tb.sort_unstable();
-        let key = format!("unmark centres {} bonds {}", if mine == theirs { "same" } else if mine.len() > theirs.len() { "Rust has more" } else { "Rust has fewer" }, if mb == tb { "same" } else { "differ" });
-        PRE_STATE.with(|m| *m.borrow_mut().entry(key).or_insert(0u64) += 1);
-        if std::env::var_os("UNMARK_DEBUG").is_some() && (mine != theirs || mb != tb) {
-            println!("UNMARK mine {mine:?} C {theirs:?} bonds mine {mb:?} C {tb:?} rank {:?} canon {canon:?}", c.ranks.iter().map(|r| r.0).collect::<Vec<_>>());
-        }
-    }
-    // C removes some elements before the known step (`UnmarkNonStereo` and others): start from what it still holds
-    let use_c = std::env::var_os("PRE_FROM_C").is_some() || unmarked.is_none();
-    let has_centre = |i: usize| if use_c { c.par[0].iter().any(|e| e.0 == canon[i]) } else { unmarked.as_ref().unwrap().0[i] != 0 };
-    let has_bond = |i: usize, j: usize| if use_c { c.bpar[0].iter().any(|e| e.0 == canon[i] && e.1 == canon[j]) } else { unmarked.as_ref().unwrap().1[i].contains(&(j as u16)) };
-    let parity: Vec<u8> = (0..n).map(|i| if ours.bonds[i].is_empty() && !has_centre(i) { 0 } else { ours.parity[i] & 7 }).collect();
-    let mut bonds: Vec<Vec<(u16, u8, u8)>> = (0..n).map(|i| ours.bonds[i].iter().filter(|b| has_bond(i, b.other as usize)).map(|b| (b.other, b.parity, b.position)).collect()).collect();
-    let mut z_prod: Vec<Vec<i16>> = (0..n).map(|i| ours.bonds[i].iter().filter(|b| has_bond(i, b.other as usize)).map(|b| b.z_prod as i16).collect()).collect();
-    let parity: Vec<u8> = (0..n).map(|i| if !ours.bonds[i].is_empty() && bonds[i].is_empty() { 0 } else { parity[i] }).collect();
-    let mut sap: Vec<u8> = (0..n).map(|i| if parity[i] == 0 || !bonds[i].is_empty() { 0 } else if parity[i] <= 2 { 6 } else { parity[i] }).collect();
-    let on_bond: Vec<bool> = bonds.iter().map(|b| !b.is_empty()).collect();
-    let k = Known { neighbor: &neighbor, parity: &parity, on_stereo_bond: &on_bond, rank: &symm, canon: &canon, ring_system: &ring, bonds: &bonds.clone(), z_prod: &z_prod.clone(), num_h: &num_h };
-    let Some(known) = known_pass(&k, &mut sap, &mut bonds, &mut z_prod) else { return "known declined".to_string() };
-    let mut parity = parity;
-    for &i in &known.centres {
-        parity[i] = 0;
-    }
-    for i in 0..n {
-        if on_bond[i] && bonds[i].is_empty() {
-            parity[i] = 0;
-            sap[i] = 0;
-        }
-    }
-    // the tables of `FillAllStereoDescriptors`: bonds then centres atom by atom in canonical order, allenes last
-    let mut by_canon: Vec<usize> = (0..n).collect();
-    by_canon.sort_by_key(|&i| canon[i]);
-    let mut ctc: Vec<(u16, u8)> = Vec::new();
-    let mut ctd: Vec<(u16, u16, u8)> = Vec::new();
-    for allene_pass in [false, true] {
-        for &i in &by_canon {
-            if parity[i] == 0 && bonds[i].is_empty() {
-                continue;
-            }
-            if !bonds[i].is_empty() {
-                let allene = bonds[i].iter().any(|b| (b.1 >> 3) & 1 == 1);
-                if allene != allene_pass {
-                    continue;
-                }
-                let mut order: Vec<usize> = (0..bonds[i].len()).collect();
-                order.sort_by_key(|&k| canon[bonds[i][k].0 as usize]);
-                for k in order {
-                    let far = bonds[i][k].0 as usize;
-                    if canon[far] >= canon[i] {
-                        continue;
-                    }
-                    let bp = (bonds[i][k].1 & 7) as i32;
-                    if bp == 0 {
-                        continue;
-                    }
-                    let value = if (1..=4).contains(&bp) && bp != 6 {
-                        bp
-                    } else if matches!(parity[i], 1 | 2) && matches!(parity[far], 1 | 2) && (z_prod[i][k] as i32).abs() >= 50 {
-                        match bond_table_parity(&neighbor, &parity, &bonds, &z_prod, i, far, k, &canon) {
-                            Some(v) => v,
-                            None => return "bond parity error".to_string(),
-                        }
-                    } else {
-                        let m = parity[i].max(parity[far]) as i32;
-                        if m == 0 {
-                            continue;
-                        }
-                        if m <= 2 { 4 } else { m }
-                    };
-                    ctd.push((canon[i], canon[far], value as u8));
-                }
-            } else if !allene_pass {
-                let p = parity[i] as i32;
-                let value = if p <= 2 {
-                    let ranks: Vec<u16> = neighbor[i].iter().map(|&u| canon[u as usize]).collect();
-                    let inv = (0..ranks.len()).map(|a| (a + 1..ranks.len()).filter(|&b| ranks[a] > ranks[b]).count()).sum::<usize>() as i32;
-                    2 - (p + inv) % 2
-                } else {
-                    p
-                };
-                ctc.push((canon[i], value as u8));
-            }
-        }
-    }
-    let nl: Vec<Vec<u16>> = (0..n).map(|i| {
-        let mut l = neighbor[i].clone();
-        l.sort_by(|&a, &b| (symm[b as usize], canon[b as usize]).cmp(&(symm[a as usize], canon[a as usize])));
-        l
-    }).collect();
-    let fixed = Fixed { neighbor: &neighbor, canon: &canon, symm: &symm, ring_system: &ring, num_h: &num_h, nl: &nl };
-    let mut st = State { sap, parity, bonds, z_prod, ctc, ctd };
-    let out = match remove_calculated_non_stereo(&fixed, &mut st, 4) {
-        Ok(o) => o,
-        Err(_) => return "calc error".to_string(),
-    };
-    let mut ours_set: Vec<(bool, usize)> = known.centres.iter().map(|&i| (false, canon[i] as usize)).collect();
-    ours_set.extend(known.bonds.iter().map(|&(a, _)| (true, canon[a] as usize)));
-    ours_set.extend(out.removed.iter().map(|&(b, a, _)| (b, canon[a] as usize)));
     let mut theirs: Vec<(bool, usize)> = c.rmv.clone();
     theirs.extend(c.rmv_known.iter().map(|&(b, a, _)| (b, a)));
-    ours_set.sort_unstable();
-    ours_set.dedup();
     theirs.sort_unstable();
     theirs.dedup();
     let class = if ours_set == theirs { "same" } else { "differs" };
-    if class == "differs" && std::env::var_os("SHOT_DEBUG").is_some() {
-        println!("SHOT ours {ours_set:?} C {theirs:?} lowered {:?}", out.lowered);
-        println!("  canon {canon:?} symm {:?}\n  C PAR before {:?}\n  C BPAR before {:?}\n  ours bonds {:?} geometry parity {:?}", last.ranks.iter().map(|r| r.0).collect::<Vec<_>>(), c.par[0], c.bpar[0], ours.bonds, ours.parity);
-    }
     format!("{class}{}", if theirs.is_empty() { " (no removals)" } else { "" })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn bond_table_parity(neighbor: &[Vec<u16>], parity: &[u8], bonds: &[Vec<(u16, u8, u8)>], z_prod: &[Vec<i16>], i: usize, far: usize, k: usize, canon: &[u16]) -> Option<i32> {
-    let half = |a: usize, bond: usize| -> i32 {
-        let at1 = parity[a] as i32;
-        let ord = bonds[a][bond].2 as usize;
-        let other = neighbor[a][ord];
-        let mut r = [0u16; 3];
-        let mut j = 0;
-        for &u in &neighbor[a] {
-            if u != other {
-                r[j] = canon[u as usize];
-                j += 1;
-            }
-        }
-        if (j > 0 && r[0] == 0) || (j > 1 && r[1] == 0) {
-            return 0;
-        }
-        if j == 2 && r[0] == r[1] {
-            return 6;
-        }
-        2 - (at1 + ord as i32 + (r[1] < r[0]) as i32) % 2
-    };
-    let k2 = bonds[far].iter().position(|b| b.0 as usize == i)?;
-    let (h1, h2) = (half(i, k), half(far, k2));
-    if h1 == 0 || h2 == 0 {
-        return Some(0);
-    }
-    if (1..=2).contains(&h1) && (1..=2).contains(&h2) {
-        Some(2 - (h1 + h2 + (z_prod[i][k] < 0) as i32) % 2)
-    } else {
-        None
-    }
 }
 
 /// Does the ported pass leave the run's state alone (nothing removed or lowered)?
@@ -596,6 +413,22 @@ fn main() {
                     let key = known_check(&c);
                     *removal_classes.entry(format!("known pass: {key}")).or_default() += 1;
                 }
+                if let Some(last) = c.runs.last().filter(|r| r.ranks.len() == c.atoms.len() && !c.par.is_empty()) {
+                    let n = c.atoms.len();
+                    let symm: Vec<u16> = last.ranks.iter().map(|r| r.0).collect();
+                    let canon: Vec<u16> = last.ranks.iter().map(|r| r.1).collect();
+                    let (par, far) = inchi_core::stereo::chain::unmarked(&c.atoms, &ours, &symm);
+                    let mut mine: Vec<u16> = (0..n).filter(|&i| par[i] != 0 && far[i].is_empty()).map(|i| canon[i]).collect();
+                    let mut cc: Vec<u16> = c.par[0].iter().map(|e| e.0).filter(|&cn| ours.bonds[canon.iter().position(|&x| x == cn).unwrap()].is_empty()).collect();
+                    mine.sort_unstable();
+                    cc.sort_unstable();
+                    let mut mb: Vec<(u16, u16)> = (0..n).flat_map(|i| far[i].iter().map(move |&f| (i, f as usize))).map(|(i, f)| (canon[i], canon[f])).collect();
+                    let mut tb: Vec<(u16, u16)> = c.bpar[0].iter().map(|e| (e.0, e.1)).collect();
+                    mb.sort_unstable();
+                    tb.sort_unstable();
+                    let key = format!("unmark: centres {} bonds {}", if mine == cc { "same" } else { "differ" }, if mb == tb { "same" } else { "differ" });
+                    *removal_classes.entry(key).or_default() += 1;
+                }
                 if std::env::var_os("NO_SHOT").is_none() {
                     let mut key = shot_check(&c, &ours);
                     if let Ok(s) = &result {
@@ -615,6 +448,27 @@ fn main() {
                     let mut ours = s.dropped.clone();
                     theirs.sort();
                     ours.sort();
+                    let mut by_number: Vec<(bool, usize)> = c.rmv.clone();
+                    by_number.extend(c.rmv_known.iter().map(|&(bond, k, _)| (bond, k)));
+                    by_number.sort_unstable();
+                    by_number.dedup();
+                    let mut theirs_all: Vec<(bool, usize)> = by_number.iter().map(|&(bond, k)| (bond, c.sym.iter().filter(|&&r| r == c.sym[k - 1]).count())).collect();
+                    theirs_all.sort();
+                    let mut ch: Vec<(bool, usize)> = s.chain.clone().unwrap_or_default();
+                    ch.sort();
+                    let ck = match &s.chain {
+                        Err(e) => format!("not run ({e})"),
+                        Ok(_) if ch == theirs_all => "same".to_string(),
+                        Ok(_) => "differs".to_string(),
+                    };
+                    if !s.chain_all.is_empty() {
+                        let k = format!("all numberings: {} distinct results, C's among them: {}, at first numbering {}", s.chain_all.len().min(3), s.chain_all.contains(&theirs_all), ck);
+                        *removal_classes.entry(k).or_default() += 1;
+                    }
+                    if ck == "differs" && std::env::var_os("LIVE_DEBUG").is_some() {
+                        println!("LIVE chain {ch:?} C {theirs:?} flip {ours:?} sym {:?} Cranks {:?}", c.sym, c.runs.last().map(|r| r.ranks.clone()));
+                    }
+                    *removal_classes.entry(format!("live-numbering chain: {ck}; flip test {}", if theirs == ours { "same" } else { "differs" })).or_default() += 1;
                     let key = format!("removals {} (doubtful {doubtful}){}", if theirs == ours { "same" } else { "differ" }, if theirs.is_empty() && ours.is_empty() { " none" } else { "" });
                     *removal_classes.entry(key).or_default() += 1;
                 }
@@ -636,6 +490,7 @@ fn main() {
                 } else {
                     if std::env::var_os("SHOW_WRONG").is_some_and(|w| class.contains(&*w.to_string_lossy())) {
                         println!("WRONG {class}: {path} record {record}\n  C {:?} removed {:?} sym {:?}\n  R {:?}", c.table, c.rmv, c.sym, canonical_stereo_of(&c.atoms, &c.info, &ours).map(|s| (s.listed, s.doubtful, s.dropped)));
+                        println!("  chain {:?} rmv_known {:?} ranks {:?}", canonical_stereo_of(&c.atoms, &c.info, &ours).map(|s| s.chain), c.rmv_known, c.runs.last().map(|r| r.ranks.clone()));
                     }
                     let count = table_classes.entry(class.clone()).or_default();
                     if verbose && *count == 0 {

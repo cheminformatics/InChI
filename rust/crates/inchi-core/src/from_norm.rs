@@ -91,7 +91,48 @@ pub fn canonical_stereo_of(atoms: &[norm::Atom], info: &norm::NormInfo, geometry
         for r in 0..m {
             class[l.atom_at[r]] = l.symmetry[r];
         }
-        Ok(crate::canon_stereo::canonical_stereo(atoms, geometry, &class, &numberings))
+        // the ported removal chain at the first numbering, with C's convention for the symmetry ranks
+        let (removed, chain) = if info.groups.is_empty() && std::env::var_os("NO_CHAIN").is_none() {
+            let canon = &numberings[0];
+            let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
+            match crate::stereo::chain::removals(atoms, geometry, canon, &symm) {
+                Ok(r) => {
+                    let v = r.removed.clone();
+                    let sizes = v
+                        .iter()
+                        .map(|&(bond, number)| {
+                            let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
+                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
+                        })
+                        .collect();
+                    (Some(r), Ok(sizes))
+                }
+                Err(e) => (None, Err(e)),
+            }
+        } else {
+            (None, Err("tautomeric"))
+        };
+        let mut s = crate::canon_stereo::canonical_stereo(atoms, geometry, &class, &numberings, removed.as_ref());
+        s.chain = chain;
+        if info.groups.is_empty() && std::env::var_os("CHAIN_ALL").is_some() {
+            for canon in numberings.iter().take(200) {
+                let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
+                if let Ok(r) = crate::stereo::chain::removals(atoms, geometry, canon, &symm) {
+                    let mut v: Vec<(bool, usize)> = r.removed
+                        .into_iter()
+                        .map(|(bond, number)| {
+                            let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
+                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
+                        })
+                        .collect();
+                    v.sort();
+                    if !s.chain_all.contains(&v) {
+                        s.chain_all.push(v);
+                    }
+                }
+            }
+        }
+        Ok(s)
     });
     checked.unwrap_or(Err(Unsupported::Stereo))
 }
