@@ -319,7 +319,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
     let iso_any = !iso_list.is_empty();
     if iso_any {
         // not ported: mobile groups with isotopes, isotope-induced stereo elements, isotopic H on stereo-capable atoms
-        if !info.groups.is_empty() {
+        if !info.groups.is_empty() && (std::env::var_os("ISO_NO_GROUPS").is_some() || atoms.iter().any(|a| a.num_iso_h != [0; 3])) {
             return iso_err(line!());
         }
         let plain = labelling_with(atoms, info, false)?.0;
@@ -335,7 +335,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
             let nb = &cadj[v];
             for (i, &a) in nb.iter().enumerate() {
                 for &b in &nb[i + 1..] {
-                    if c0[a] == c0[b] && c1[a] != c1[b] {
+                    if c0[a] == c0[b] && c1[a] != c1[b] && (nb.len() >= 3 || std::env::var_os("ISO_STRICT").is_some()) {
                         return iso_err(line!());
                     }
                 }
