@@ -56,6 +56,9 @@ struct Component {
     table: Descriptors,
     inverted: Descriptors,
     inversion: i8,
+    itable: Descriptors,
+    iinverted: Descriptors,
+    iinversion: i8,
     complete: bool,
     /// C's symmetry ranks and the elements it dropped as not stereogenic (is a bond, canonical number)
     sym: Vec<u16>,
@@ -472,6 +475,18 @@ fn main() {
                     let key = format!("removals {} (doubtful {doubtful}){}", if theirs == ours { "same" } else { "differ" }, if theirs.is_empty() && ours.is_empty() { " none" } else { "" });
                     *removal_classes.entry(key).or_default() += 1;
                 }
+                if c.atoms.iter().any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]) {
+                    let ir = inchi_core::canonical_stereo_of_iso(&c.atoms, &c.info, &ours);
+                    let key = match &ir {
+                        Err(e) => format!("isotopic stereo: declined {e:?}"),
+                        Ok(s) if s.listed.bonds == c.itable.bonds && s.listed.centres == c.itable.centres => format!("isotopic stereo: right{}", if c.itable.centres.is_empty() && c.itable.bonds.is_empty() { " (none)" } else { "" }),
+                        Ok(_) => "isotopic stereo: wrong".to_string(),
+                    };
+                    if std::env::var_os("ISO_SHOW").is_some() && key.ends_with("wrong") {
+                        println!("ISO wrong record {record}: C {:?} R {:?}", c.itable, ir.as_ref().map(|s| (&s.listed, s.doubtful)));
+                    }
+                    *removal_classes.entry(key).or_default() += 1;
+                }
                 let class = match result {
                     Ok(s) if s.listed.bonds != c.table.bonds => "bond table".to_string(),
                     Ok(s) if s.listed.centres != c.table.centres => "centre table".to_string(),
@@ -644,6 +659,15 @@ fn main() {
                 "TCT" if pass1 => c.complete = true,
                 "SC" if pass1 => c.table.centres = pairs(&f),
                 "SCI" if pass1 => c.inverted.centres = pairs(&f),
+                "ISTEREO" if pass1 => c.iinversion = num::<i8>(f[1].strip_prefix("inv=").unwrap()).signum(),
+                "ISC" if pass1 => c.itable.centres = pairs(&f),
+                "ISCI" if pass1 => c.iinverted.centres = pairs(&f),
+                "ISB" if pass1 => {
+                    c.itable.bonds = f[1..].iter().map(|t| {
+                        let v: Vec<&str> = t.split(':').collect();
+                        (num(v[0]), num(v[1]), num(v[2]))
+                    }).collect();
+                }
                 "SB" if pass1 => {
                     c.table.bonds = f[1..].iter().map(|t| {
                         let v: Vec<&str> = t.split(':').collect();

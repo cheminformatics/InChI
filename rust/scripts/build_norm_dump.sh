@@ -149,6 +149,20 @@ src = src.replace(anchor, anchor.replace('            if (RETURNED_ERROR(ret))\n
                         fprintf(stderr, " %d:%d:%d", (int)st->nBondAtom1[k], (int)st->nBondAtom2[k], (int)st->b_parity[k]);
                     fprintf(stderr, "\n");
                 }
+                st = pINChI->StereoIsotopic;
+                if (st)
+                {
+                    fprintf(stderr, "ISTEREO %d inv=%d trivial=%d\nISC %d", i, st->nCompInv2Abs, st->bTrivialInv, st->nNumberOfStereoCenters);
+                    for (k = 0; k < st->nNumberOfStereoCenters; k++)
+                        fprintf(stderr, " %d:%d", (int)st->nNumber[k], (int)st->t_parity[k]);
+                    fprintf(stderr, "\nISCI %d", st->nNumberOfStereoCenters);
+                    for (k = 0; k < st->nNumberOfStereoCenters; k++)
+                        fprintf(stderr, " %d:%d", (int)st->nNumberInv[k], (int)st->t_parityInv[k]);
+                    fprintf(stderr, "\nISB %d", st->nNumberOfStereoBonds);
+                    for (k = 0; k < st->nNumberOfStereoBonds; k++)
+                        fprintf(stderr, " %d:%d:%d", (int)st->nBondAtom1[k], (int)st->nBondAtom2[k], (int)st->b_parity[k]);
+                    fprintf(stderr, "\n");
+                }
             }
             if (RETURNED_ERROR(ret))
 '''))

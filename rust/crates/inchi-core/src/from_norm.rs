@@ -64,8 +64,17 @@ pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<C
 
 /// The stereo descriptors of one normalised component, for comparison with C's (`stereo_replay`).
 pub fn canonical_stereo_of(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+    canonical_stereo_with(atoms, info, geometry, false)
+}
+
+/// The same for the isotopic layer: the numbering and the symmetry classes take the isotopes into account.
+pub fn canonical_stereo_of_iso(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+    canonical_stereo_with(atoms, info, geometry, true)
+}
+
+fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry, with_iso: bool) -> Result<crate::canon_stereo::Stereo, Unsupported> {
     let checked = std::panic::catch_unwind(|| {
-        let l = labelling_with(atoms, info, false)?.0;
+        let l = labelling_with(atoms, info, with_iso)?.0;
         let m = atoms.len();
         // every numbering equivalent to the chosen one, as numbers per atom
         let mut group: Vec<Vec<usize>> = vec![(0..m).collect()];

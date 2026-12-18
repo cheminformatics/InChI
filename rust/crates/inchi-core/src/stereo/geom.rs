@@ -144,7 +144,7 @@ pub fn atom_parity(atoms: &[Atom], xyz: &[[f64; 3]], removed: &[RemovedH], c: us
     let a = &atoms[c];
     let must = centre_neighbors(atoms, c);
     // only an atom without or with one non-isotopic H gets a parity
-    if must == 0 || a.num_h > 1 {
+    if must == 0 || a.num_h > 3 {
         return PARITY_NONE;
     }
     let ignore_iso_h = a.c_flags & 1 != 0;
