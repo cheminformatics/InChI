@@ -11,6 +11,8 @@ pub struct Unmark<'a> {
     pub num_h: &'a [i8],
     /// tautomeric endpoint (its implicit H do not count)
     pub endpoint: &'a [bool],
+    /// the isotopic pass: the numbers of isotopic H (1H, D, T) per atom; `None` for the non-isotopic pass
+    pub iso_h: Option<&'a [[i8; 3]]>,
 }
 
 /// `find_atoms_with_parity`
@@ -95,7 +97,14 @@ pub fn unmark_non_stereo(u: &Unmark, parity: &mut [u8], bonds: &mut [Vec<u16>]) 
                             k += 1;
                         }
                         if implicit_h > 1 {
-                            with_parity = 0;
+                            // C: in the isotopic pass only two identical isotopic H, or more than three H, rule the centre out
+                            let rules_out = match u.iso_h {
+                                None => true,
+                                Some(h) => h[jc].iter().any(|&x| x > 1) || implicit_h > 3,
+                            };
+                            if rules_out {
+                                with_parity = 0;
+                            }
                         }
                         num_no_parity += (with_parity == 0) as usize;
                         num_same_ring_total += (num_in_same != 0) as usize;

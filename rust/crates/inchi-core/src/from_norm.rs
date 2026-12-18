@@ -73,6 +73,8 @@ pub fn canonical_stereo_of_iso(atoms: &[norm::Atom], info: &norm::NormInfo, geom
 }
 
 fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry, with_iso: bool) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+    let iso_geometry = if with_iso { Some(geometry.isotopic()) } else { None };
+    let geometry = iso_geometry.as_ref().unwrap_or(geometry);
     let checked = std::panic::catch_unwind(|| {
         let l = labelling_with(atoms, info, with_iso)?.0;
         let m = atoms.len();
@@ -110,7 +112,7 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
         let (removed, chain) = if std::env::var_os("NO_CHAIN").is_none() {
             let canon = &numberings[0];
             let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
-            match crate::stereo::chain::removals(atoms, geometry, canon, &symm) {
+            match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
                 Ok(r) => {
                     let v = r.removed.clone();
                     let sizes = v
@@ -132,7 +134,7 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
         if info.groups.is_empty() && std::env::var_os("CHAIN_ALL").is_some() {
             for canon in numberings.iter().take(200) {
                 let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
-                if let Ok(r) = crate::stereo::chain::removals(atoms, geometry, canon, &symm) {
+                if let Ok(r) = crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
                     let mut v: Vec<(bool, usize)> = r.removed
                         .into_iter()
                         .map(|(bond, number)| {

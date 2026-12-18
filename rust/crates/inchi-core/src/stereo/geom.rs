@@ -402,6 +402,31 @@ fn action(parity: i32, unknown: bool) -> i32 {
     }
 }
 
+/// `half_stereo_bond_action` for the isotopic layer: the sign (a second H only in the isotopic structure) does not matter.
+fn action_iso(parity: i32, unknown: bool) -> i32 {
+    const UNDEF: i32 = PARITY_UNDEFINED as i32;
+    if parity == 0 {
+        return 0;
+    }
+    let mut value = parity.abs();
+    let mut marked = unknown;
+    if value == UNDEF {
+        // with "unknown" it is the same result as undefined
+    } else if value == 2 {
+        value = 1;
+    }
+    match (value, marked) {
+        (1, false) => CALCULATE,
+        (1, true) | (UNDEF, true) => UNDEF,
+        (UNDEF, false) => UNDEF,
+        _ => {
+            marked = false;
+            let _ = marked;
+            0
+        }
+    }
+}
+
 fn allowed_bond(t: u8) -> u8 {
     match t & 0x0f {
         t @ (1 | 2 | 4 | 8) => t,
@@ -492,14 +517,25 @@ pub struct Bond {
 pub struct Geometry {
     pub parity: Vec<u8>,
     pub bonds: Vec<Vec<Bond>>,
+    /// C's `parity2` and `stereo_bond_*2`: the same for the isotopic layer
+    pub iso_parity: Vec<u8>,
+    pub iso_bonds: Vec<Vec<Bond>>,
+}
+
+impl Geometry {
+    /// The descriptors the isotopic layer works with, in the place of the main ones.
+    pub fn isotopic(&self) -> Geometry {
+        Geometry { parity: self.iso_parity.clone(), bonds: self.iso_bonds.clone(), iso_parity: self.iso_parity.clone(), iso_bonds: self.iso_bonds.clone() }
+    }
 }
 
 pub fn geometry(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH]) -> Geometry {
-    let mut out = Geometry { parity: vec![0; atoms.len()], bonds: vec![Vec::new(); atoms.len()] };
+    let mut out = Geometry { parity: vec![0; atoms.len()], bonds: vec![Vec::new(); atoms.len()], iso_parity: vec![0; atoms.len()], iso_bonds: vec![Vec::new(); atoms.len()] };
     for i in 0..atoms.len() {
         let parity = atom_parity(atoms, xyz, removed, i);
         if parity != 0 {
             out.parity[i] = parity;
+            out.iso_parity[i] = parity;
         } else {
             stereo_bonds(atoms, xyz, removed, i, &mut out);
         }
@@ -654,6 +690,21 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
             z_prod = product as i8;
             if product.abs() < 50 {
                 result = result.min(PARITY_UNDEFINED as i32);
+            }
+        }
+        {
+            // the isotopic layer: both ends count whatever their sign
+            let result_iso = action_iso(p, unknown).min(action_iso(q, unknown));
+            if result_iso > 0 && out.iso_bonds[a].len() < 3 && out.iso_bonds[b].len() < 3 {
+                let value = (result_iso as u8) | (chain_length * 8);
+                let back = atoms[b].neighbor.iter().position(|&n| n as usize == if chain_length == 0 { a } else { chain_end(atoms, a, k) });
+                out.iso_bonds[a].push(Bond { other: b as u16, parity: value, z_prod, position: k as u8 });
+                out.iso_bonds[b].push(Bond { other: a as u16, parity: value, z_prod, position: back.unwrap_or(0) as u8 });
+                for (atom, parity) in [(a, p.abs()), (b, q.abs())] {
+                    if out.iso_parity[atom] == 0 || (well(parity) && !well(out.iso_parity[atom] as i32)) {
+                        out.iso_parity[atom] = parity as u8;
+                    }
+                }
             }
         }
         if result > 0 && p > 0 && q > 0 && out.bonds[a].len() < 3 && out.bonds[b].len() < 3 {

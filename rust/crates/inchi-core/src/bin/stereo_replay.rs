@@ -174,7 +174,7 @@ fn shot_check(c: &Component, ours: &inchi_core::stereo::geom::Geometry) -> Strin
     }
     let canon: Vec<u16> = last.ranks.iter().map(|r| r.1).collect();
     let symm: Vec<u16> = last.ranks.iter().map(|r| r.0).collect();
-    let ours_set = match inchi_core::stereo::chain::removals(&c.atoms, ours, &canon, &symm) {
+    let ours_set = match inchi_core::stereo::chain::removals(&c.atoms, ours, &canon, &symm, false) {
         Ok(v) => v.removed,
         Err(e) => return e.to_string(),
     };
@@ -420,7 +420,7 @@ fn main() {
                     let n = c.atoms.len();
                     let symm: Vec<u16> = last.ranks.iter().map(|r| r.0).collect();
                     let canon: Vec<u16> = last.ranks.iter().map(|r| r.1).collect();
-                    let (par, far) = inchi_core::stereo::chain::unmarked(&c.atoms, &ours, &symm);
+                    let (par, far) = inchi_core::stereo::chain::unmarked(&c.atoms, &ours, &symm, false);
                     let mut mine: Vec<u16> = (0..n).filter(|&i| par[i] != 0 && far[i].is_empty()).map(|i| canon[i]).collect();
                     let mut cc: Vec<u16> = c.par[0].iter().map(|e| e.0).filter(|&cn| ours.bonds[canon.iter().position(|&x| x == cn).unwrap()].is_empty()).collect();
                     mine.sort_unstable();
@@ -483,7 +483,7 @@ fn main() {
                         Ok(_) => "isotopic stereo: wrong".to_string(),
                     };
                     if std::env::var_os("ISO_SHOW").is_some() && key.ends_with("wrong") {
-                        println!("ISO wrong record {record}: C {:?} R {:?}", c.itable, ir.as_ref().map(|s| (&s.listed, s.doubtful)));
+                        println!("ISO wrong record {record}: C {:?} R {:?} geom {:?}", c.itable, ir.as_ref().map(|s| (&s.listed, s.doubtful)), (&ours.parity, &ours.bonds));
                     }
                     *removal_classes.entry(key).or_default() += 1;
                 }

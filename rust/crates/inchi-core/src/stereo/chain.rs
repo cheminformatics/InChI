@@ -9,12 +9,13 @@ use super::unmark::{unmark_non_stereo, Unmark};
 use crate::norm::Atom;
 
 /// What `UnmarkNonStereo` leaves: the parity of each atom and the far atoms of its stereo bonds.
-pub fn unmarked(atoms: &[Atom], geometry: &Geometry, symm: &[u16]) -> (Vec<u8>, Vec<Vec<u16>>) {
+pub fn unmarked(atoms: &[Atom], geometry: &Geometry, symm: &[u16], isotopic: bool) -> (Vec<u8>, Vec<Vec<u16>>) {
     let neighbor: Vec<Vec<u16>> = atoms.iter().map(|a| a.neighbor.clone()).collect();
     let ring: Vec<u16> = atoms.iter().map(|a| a.ring_system).collect();
     let num_h: Vec<i8> = atoms.iter().map(|a| a.num_h).collect();
     let endpoint: Vec<bool> = atoms.iter().map(|a| a.endpoint != 0).collect();
-    let u = Unmark { neighbor: &neighbor, rank: symm, ring_system: &ring, num_h: &num_h, endpoint: &endpoint };
+    let iso: Option<Vec<[i8; 3]>> = isotopic.then(|| atoms.iter().map(|a| a.num_iso_h).collect());
+    let u = Unmark { neighbor: &neighbor, rank: symm, ring_system: &ring, num_h: &num_h, endpoint: &endpoint, iso_h: iso.as_deref() };
     let mut par: Vec<u8> = geometry.parity.clone();
     let mut far: Vec<Vec<u16>> = geometry.bonds.iter().map(|l| l.iter().map(|b| b.other).collect()).collect();
     unmark_non_stereo(&u, &mut par, &mut far);
@@ -38,14 +39,15 @@ pub struct Removals {
 /// The elements C removes as not stereogenic, as (is a bond, canonical number of its first atom). `canon` is the
 /// canonical number (1-based) of each atom, `symm` its symmetry rank in C's convention (the lowest canonical number
 /// of its class).
-pub fn removals(atoms: &[Atom], geometry: &Geometry, canon: &[u16], symm: &[u16]) -> Result<Removals, &'static str> {
+pub fn removals(atoms: &[Atom], geometry: &Geometry, canon: &[u16], symm: &[u16], isotopic: bool) -> Result<Removals, &'static str> {
     let n = atoms.len();
     let neighbor: Vec<Vec<u16>> = atoms.iter().map(|a| a.neighbor.clone()).collect();
     let ring: Vec<u16> = atoms.iter().map(|a| a.ring_system).collect();
     let num_h: Vec<i8> = atoms.iter().map(|a| a.num_h).collect();
     let (un_par, un_far) = {
         let endpoint: Vec<bool> = atoms.iter().map(|a| a.endpoint != 0).collect();
-        let u = Unmark { neighbor: &neighbor, rank: &symm, ring_system: &ring, num_h: &num_h, endpoint: &endpoint };
+        let iso: Option<Vec<[i8; 3]>> = isotopic.then(|| atoms.iter().map(|a| a.num_iso_h).collect());
+        let u = Unmark { neighbor: &neighbor, rank: &symm, ring_system: &ring, num_h: &num_h, endpoint: &endpoint, iso_h: iso.as_deref() };
         let mut par: Vec<u8> = geometry.parity.clone();
         let mut far: Vec<Vec<u16>> = geometry.bonds.iter().map(|l| l.iter().map(|b| b.other).collect()).collect();
         unmark_non_stereo(&u, &mut par, &mut far);
