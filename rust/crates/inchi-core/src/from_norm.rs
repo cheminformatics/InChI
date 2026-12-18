@@ -255,7 +255,11 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         let first_plus = |t: &[(u16, i8)]| t.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
         let (inv_main, inv_iso) = (first_plus(&stereo), first_plus(&it));
         let same = ib == bstereo && it == stereo && (stereo.is_empty() || inv_main == inv_iso);
-        if im || meso {
+        if std::env::var_os("STEREO_WHY").is_some() {
+            eprintln!("WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?}", si.inverted_is_lower, si.other);
+        }
+        // meso layers: only the case where the isotopes change nothing (same tables, meso in both) is written
+        if (im || meso) && !(same && im == meso && std::env::var_os("ISO_MESO_STRICT").is_none()) {
             return iso_err(line!());
         }
         if !same {

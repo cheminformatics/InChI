@@ -2268,7 +2268,7 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
         }
     }
     let has_st = built.iter().any(|c| !c.stereo.is_empty() || !c.bstereo.is_empty() || c.ilayer);
-    if iso_out && built.iter().any(|c| c.meso) { return Err(Unsupported::Isotopes); }
+    if iso_out && built.iter().any(|c| c.meso && (!c.ported || std::env::var_os("ISO_MESO_STRICT").is_some())) { return Err(Unsupported::Isotopes); }
     if iso_out && (p_layer != 0 || (has_st && (1..built.len()).any(|j| compare_components(&built[j - 1], &built[j]) == std::cmp::Ordering::Equal))) {
         return Err(Unsupported::Isotopes);
     }
