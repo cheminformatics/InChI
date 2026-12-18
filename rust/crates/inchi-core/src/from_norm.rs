@@ -281,7 +281,7 @@ fn finish_stereo(s: &crate::canon_stereo::Stereo) -> Result<(Vec<(u16, u16, i8)>
     // C stops with a canonicalisation error on some structures where bonds are dropped and other elements stay
     // (ext 2188); which ones is not known
     // (a dropped element with no equivalent atom is no symmetry decision: the wedge probes found C keeping one)
-    if s.doubtful & 9 != 0 || (s.doubtful & 4 != 0 && s.dropped.iter().any(|d| d.0 || d.1 < 2)) {
+    if s.doubtful & 9 != 0 || (s.doubtful & 4 != 0 && s.dropped.iter().any(|d| (d.0 && (d.1 >= 2 || std::env::var_os("BOND1_STRICT").is_some())) || d.1 < 2 && !d.0)) {
         if std::env::var_os("STEREO_WHY").is_some() {
             eprintln!("WHY doubtful {}", s.doubtful);
         }
