@@ -27,7 +27,13 @@ pub(super) fn fallback(atoms: &[InpAtom]) -> Option<String> {
     if atoms.iter().any(|a| a.bond_type[..a.valence as usize].iter().any(|t| !(1..=4).contains(t))) {
         return None;
     }
-    inchi_norm(atoms).ok()
+    let r = inchi_norm(atoms);
+    if std::env::var_os("NORM_WHY").is_some() {
+        if let Err(e) = &r {
+            eprintln!("NORMWHY {e:?}");
+        }
+    }
+    r.ok()
 }
 
 pub struct CanonicalTables {
