@@ -2141,6 +2141,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
             istereo: Vec::new(),
             iinv: false,
             ilayer: false,
+            ported: false,
             formula: layers::hill_formula(&counts),
             natoms: m,
             nat: c.order.iter().take(m).map(|&a| atoms_in[idx[members[a]]].el_number).collect(),
@@ -2314,11 +2315,22 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
         let ttxt: Vec<String> = (0..nb).map(|i| { let inv = inv_of(i); built[i].stereo.iter().map(|&(n, p)| { let p = if inv && p != 3 { 3 - p } else { p }; format!("{n}{}", match p { 1 => '-', 2 => '+', _ => '?' }) }).collect::<Vec<_>>().join(",") }).collect();
         let btxt: Vec<String> = (0..nb).map(|i| built[i].bstereo.iter().map(|&(h, l, p)| format!("{h}-{l}{}", match p { 1 => '-', 2 => '+', _ => '?' })).collect::<Vec<_>>().join(",")).collect();
         let same_struct = (0..nb).any(|a| (a + 1..nb).any(|b| built[a].ct == built[b].ct && built[a].nat == built[b].nat && (ttxt[a] != ttxt[b] || btxt[a] != btxt[b])));
-        let b_dup = (1..nb).any(|a| !btxt[a].is_empty() && btxt[a] == btxt[a - 1]);
+        let b_dup = (1..nb).any(|a| !btxt[a].is_empty() && btxt[a] == btxt[a - 1] && (!built[a].ported || built[a].ct != built[a - 1].ct || built[a].nat != built[a - 1].nat));
         if (!same_struct || std::env::var_os("NO_STEREO_ORDER").is_none()) && !b_dup {
             if btxt.iter().any(|x| !x.is_empty()) {
                 s.push_str("/b");
-                s.push_str(&btxt.join(";"));
+                // identical components with the same bonds are written once with a repeat count
+                let mut parts: Vec<String> = Vec::new();
+                let mut j = 0;
+                while j < nb {
+                    let mut k = j + 1;
+                    while k < nb && !btxt[j].is_empty() && btxt[k] == btxt[j] {
+                        k += 1;
+                    }
+                    parts.push(if k - j > 1 { format!("{}*{}", k - j, btxt[j]) } else { btxt[j].clone() });
+                    j = k;
+                }
+                s.push_str(&parts.join(";"));
             }
             if ttxt.iter().any(|x| !x.is_empty()) {
                 let mut parts: Vec<String> = Vec::new();
@@ -2745,6 +2757,8 @@ struct Component {
     /// whether the isotopic layer is the mirror image of the main one (its `/m`) and whether `/m` is written for it
     iinv: bool,
     ilayer: bool,
+    /// built by the ported normaliser path (its bond-stereo list is complete)
+    ported: bool,
     formula: String,
     natoms: usize,
     nat: Vec<u8>,
