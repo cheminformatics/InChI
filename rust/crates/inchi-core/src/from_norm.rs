@@ -157,13 +157,15 @@ fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let mut built = Vec::new();
     let mut protons = 0;
+    let mut het_tot = (0u32, 0u32);
+    let any_iso = atoms_in.iter().any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]);
     let parts = norm::prep::prepare(atoms_in);
     // isolated isotopic H atoms (D, T) among other components: C's order of them is not ported (ext 155, 158)
     if atoms_in.iter().any(|a| a.el_number == 1 && a.valence == 0 && a.iso_atw_diff != 0) {
         return iso_err(line!());
     }
     for mut atoms in parts {
-        let info = norm::normalize(&mut atoms, false);
+        let info = norm::normalize(&mut atoms, any_iso);
         if info.aromatic_error {
             return Err(Unsupported::OddBond);
         }
@@ -176,11 +178,20 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
             continue;
         }
         let mut c = component(&atoms, &info)?.0;
+        let het = het_iso_totals(&atoms);
+        if het != (0, 0) {
+            // not ported: with mobile groups, and together with stereo
+            if !info.groups.is_empty() || component_has_stereo(&atoms) {
+                return iso_err(line!());
+            }
+            het_tot.0 += het.0;
+            het_tot.1 += het.1;
+        }
         add_stereo(&mut c, &atoms, &info)?;
         built.push(c);
     }
     let nothing = built.is_empty();
-    let s = write_inchi(built, protons, false, (0, 0))?;
+    let s = write_inchi(built, protons, het_tot != (0, 0), het_tot)?;
     // only protons: there is no formula layer to separate from `/p`
     Ok(if nothing { s.replacen("//p", "/p", 1) } else { s })
 }
@@ -249,8 +260,20 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
 /// after a D/T-only atom (C's `iso_atw_diff` is 0 = unlabelled, shift + 1 for shift >= 0, shift otherwise).
 pub(crate) const NO_ISO: u16 = 511 * 16;
 
-fn iso_code(a: &norm::Atom) -> u16 {
-    let (nt, nd) = (a.num_iso_h[2].max(0) as u16, a.num_iso_h[1].max(0) as u16);
+/// Isotopic H on an atom C marks as a possible H exchange point (`MakeIsotopicHGroup`, flag `AT_FLAG_ISO_H_POINT`):
+/// C does not list it with the atom but in an extra `/h` part of the isotopic layer, as totals.
+fn het_iso(atoms: &[norm::Atom], v: usize) -> bool {
+    let a = &atoms[v];
+    a.num_iso_h[1] + a.num_iso_h[2] > 0 && a.c_flags & 1 != 0
+}
+
+/// The totals of such H over a component: (T, D).
+pub(crate) fn het_iso_totals(atoms: &[norm::Atom]) -> (u32, u32) {
+    (0..atoms.len()).filter(|&v| het_iso(atoms, v)).fold((0, 0), |t, v| (t.0 + atoms[v].num_iso_h[2] as u32, t.1 + atoms[v].num_iso_h[1] as u32))
+}
+
+fn iso_code(a: &norm::Atom, het: bool) -> u16 {
+    let (nt, nd) = if het { (0, 0) } else { (a.num_iso_h[2].max(0) as u16, a.num_iso_h[1].max(0) as u16) };
     let hc: u16 = if nt + nd == 0 { 0 } else { nt * 4 + nd };
     let d = a.iso_atw_diff as i32;
     let se: u16 = if d == 0 {
@@ -293,7 +316,7 @@ fn labelling_with(atoms: &[norm::Atom], info: &norm::NormInfo, with_iso: bool) -
         .collect();
     let member: Vec<usize> = atoms.iter().map(|a| groups.iter().position(|(g, _)| g.id == a.endpoint).unwrap_or(usize::MAX)).collect();
     let shape: Vec<(u16, u16)> = groups.iter().map(|(g, _)| (g.mobile - g.negative, g.negative)).collect();
-    let iso: Vec<u16> = atoms.iter().map(|a| if with_iso { iso_code(a) } else { NO_ISO }).collect();
+    let iso: Vec<u16> = atoms.iter().enumerate().map(|(v, a)| if with_iso { iso_code(a, het_iso(atoms, v)) } else { NO_ISO }).collect();
     Ok((lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)?, cadj))
 }
 
@@ -313,7 +336,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         .map(|r| {
             let a = &atoms[atom_at[r]];
             let d = a.iso_atw_diff as i32;
-            (r as u16 + 1, if d == 0 { None } else { Some(if d >= 1 { d - 1 } else { d }) }, a.num_iso_h[2] as u8, a.num_iso_h[1] as u8)
+            (r as u16 + 1, if d == 0 { None } else { Some(if d >= 1 { d - 1 } else { d }) }, if het_iso(atoms, atom_at[r]) { 0 } else { a.num_iso_h[2] as u8 }, if het_iso(atoms, atom_at[r]) { 0 } else { a.num_iso_h[1] as u8 })
         })
         .collect();
     let iso_any = !iso_list.is_empty();
@@ -340,19 +363,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
                     }
                 }
             }
-            let (nt, nd) = (atoms[v].num_iso_h[2] as i32, atoms[v].num_iso_h[1] as i32);
-            // isotopic H on a heteroatom is written in a separate `/h` part by C (not ported), except on an alcohol O
-            if nt + nd > 0 && atoms[v].el_number != 6 {
-                let alcohol = atoms[v].el_number == 8
-                    && atoms[v].neighbor.len() == 2
-                    && atoms[v].neighbor.iter().any(|&c| {
-                        let c = &atoms[c as usize];
-                        c.el_number == 6 && c.bond_type.iter().all(|&t| t == 1)
-                    });
-                if !alcohol {
-                    return iso_err(line!());
-                }
-            }
+            let (nt, nd) = if het_iso(atoms, v) { (0, 0) } else { (atoms[v].num_iso_h[2] as i32, atoms[v].num_iso_h[1] as i32) };
             if (nt > 0 || nd > 0) && cadj[v].len() >= 3 {
                 return iso_err(line!());
             }
@@ -555,4 +566,16 @@ fn iso_err<T>(line: u32) -> Result<T, Unsupported> {
         eprintln!("ISOWHY line {line}");
     }
     Err(Unsupported::Isotopes)
+}
+
+/// Whether the drawing of a component gives any stereo element (the check `add_stereo` starts with).
+fn component_has_stereo(atoms: &[norm::Atom]) -> bool {
+    let xyz: Vec<[f64; 3]> = atoms.iter().map(|a| a.xyz).collect();
+    let removed: Vec<RemovedH> = atoms
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| a.removed_h.iter().take(a.num_h.max(0) as usize).map(move |h| RemovedH { host: i as u16, stereo: h.stereo, isotope: h.isotope, xyz: h.xyz }))
+        .collect();
+    let drawn = geometry(atoms, &xyz, &removed);
+    !(drawn.parity.iter().all(|&p| p == 0) && drawn.bonds.iter().all(|b| b.is_empty()))
 }
