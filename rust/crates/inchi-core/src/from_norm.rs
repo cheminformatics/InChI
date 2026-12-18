@@ -427,7 +427,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
                 return iso_err(line!());
             }
             let nh = atoms[v].num_h as i32 - nt - nd;
-            if nt + nd > 0 && nh + nt + nd >= 2 && nh <= 1 && nt <= 1 && nd <= 1 && (nh > 0) as i32 + (nt > 0) as i32 + (nd > 0) as i32 >= 2 {
+            if std::env::var_os("ISO_MIX_STRICT").is_some() && nt + nd > 0 && nh + nt + nd >= 2 && nh <= 1 && nt <= 1 && nd <= 1 && (nh > 0) as i32 + (nt > 0) as i32 + (nd > 0) as i32 >= 2 {
                 return iso_err(line!());
             }
         }

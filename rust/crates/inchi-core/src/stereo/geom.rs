@@ -534,7 +534,10 @@ pub fn geometry(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH]) -> Geometry {
     for i in 0..atoms.len() {
         let parity = atom_parity(atoms, xyz, removed, i);
         if parity != 0 {
-            out.parity[i] = parity;
+            // C: with two or more H (isotopic ones included) the atom has no non-isotopic parity, only the isotopic one
+            if atoms[i].num_h <= 1 {
+                out.parity[i] = parity;
+            }
             out.iso_parity[i] = parity;
         } else {
             stereo_bonds(atoms, xyz, removed, i, &mut out);
