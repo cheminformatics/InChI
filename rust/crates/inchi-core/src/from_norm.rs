@@ -217,6 +217,9 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         // the normaliser may have used up folded H for protons
         .flat_map(|(i, a)| a.removed_h.iter().take(a.num_h.max(0) as usize).map(move |h| RemovedH { host: i as u16, stereo: h.stereo, isotope: h.isotope, xyz: h.xyz }))
         .collect();
+    // C keeps the removed hydrogens of an atom in increasing isotopic shift order (H, 1H, D, T), whatever the input order
+    let mut removed = removed;
+    removed.sort_by_key(|h| (h.host, h.isotope));
     let drawn = geometry(atoms, &xyz, &removed);
     let any = |p: &[u8], b: &[Vec<crate::stereo::geom::Bond>]| p.iter().any(|&x| x != 0) || b.iter().any(|l| !l.is_empty());
     if std::env::var_os("STEREO_WHY").is_some() {
