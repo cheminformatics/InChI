@@ -197,9 +197,40 @@ fn shot_check(c: &Component, ours: &inchi_core::stereo::geom::Geometry) -> Strin
         }
         PRE_STATE.with(|m| *m.borrow_mut().entry(key).or_insert(0u64) += 1);
     }
+    // the port of `UnmarkNonStereo` from Rust's own geometry
+    let unmarked = if c.ranks.len() == n {
+        let rank: Vec<u16> = c.ranks.iter().map(|r| r.0).collect();
+        let endpoint: Vec<bool> = c.atoms.iter().map(|a| a.endpoint != 0).collect();
+        let neigh: Vec<Vec<u16>> = c.atoms.iter().map(|a| a.neighbor.clone()).collect();
+        let ring: Vec<u16> = c.atoms.iter().map(|a| a.ring_system).collect();
+        let nh: Vec<i8> = c.atoms.iter().map(|a| a.num_h).collect();
+        let u = inchi_core::stereo::unmark::Unmark { neighbor: &neigh, rank: &rank, ring_system: &ring, num_h: &nh, endpoint: &endpoint };
+        let mut par: Vec<u8> = ours.parity.clone();
+        let mut far: Vec<Vec<u16>> = ours.bonds.iter().map(|l| l.iter().map(|b| b.other).collect()).collect();
+        inchi_core::stereo::unmark::unmark_non_stereo(&u, &mut par, &mut far);
+        Some((par, far))
+    } else {
+        None
+    };
+    if let Some((par, far)) = &unmarked {
+        let mut mine: Vec<u16> = (0..n).filter(|&i| par[i] != 0 && far[i].is_empty()).map(|i| canon[i]).collect();
+        let mut theirs: Vec<u16> = c.par[0].iter().map(|e| e.0).filter(|&cn| ours.bonds[canon.iter().position(|&x| x == cn).unwrap()].is_empty()).collect();
+        mine.sort_unstable();
+        theirs.sort_unstable();
+        let mut mb: Vec<(u16, u16)> = (0..n).flat_map(|i| far[i].iter().map(move |&f| (i, f as usize))).map(|(i, f)| (canon[i], canon[f])).collect();
+        let mut tb: Vec<(u16, u16)> = c.bpar[0].iter().map(|e| (e.0, e.1)).collect();
+        mb.sort_unstable();
+        tb.sort_unstable();
+        let key = format!("unmark centres {} bonds {}", if mine == theirs { "same" } else if mine.len() > theirs.len() { "Rust has more" } else { "Rust has fewer" }, if mb == tb { "same" } else { "differ" });
+        PRE_STATE.with(|m| *m.borrow_mut().entry(key).or_insert(0u64) += 1);
+        if std::env::var_os("UNMARK_DEBUG").is_some() && (mine != theirs || mb != tb) {
+            println!("UNMARK mine {mine:?} C {theirs:?} bonds mine {mb:?} C {tb:?} rank {:?} canon {canon:?}", c.ranks.iter().map(|r| r.0).collect::<Vec<_>>());
+        }
+    }
     // C removes some elements before the known step (`UnmarkNonStereo` and others): start from what it still holds
-    let has_centre = |i: usize| c.par[0].iter().any(|e| e.0 == canon[i]);
-    let has_bond = |i: usize, j: usize| c.bpar[0].iter().any(|e| e.0 == canon[i] && e.1 == canon[j]);
+    let use_c = std::env::var_os("PRE_FROM_C").is_some() || unmarked.is_none();
+    let has_centre = |i: usize| if use_c { c.par[0].iter().any(|e| e.0 == canon[i]) } else { unmarked.as_ref().unwrap().0[i] != 0 };
+    let has_bond = |i: usize, j: usize| if use_c { c.bpar[0].iter().any(|e| e.0 == canon[i] && e.1 == canon[j]) } else { unmarked.as_ref().unwrap().1[i].contains(&(j as u16)) };
     let parity: Vec<u8> = (0..n).map(|i| if ours.bonds[i].is_empty() && !has_centre(i) { 0 } else { ours.parity[i] & 7 }).collect();
     let mut bonds: Vec<Vec<(u16, u8, u8)>> = (0..n).map(|i| ours.bonds[i].iter().filter(|b| has_bond(i, b.other as usize)).map(|b| (b.other, b.parity, b.position)).collect()).collect();
     let mut z_prod: Vec<Vec<i16>> = (0..n).map(|i| ours.bonds[i].iter().filter(|b| has_bond(i, b.other as usize)).map(|b| b.z_prod as i16).collect()).collect();
