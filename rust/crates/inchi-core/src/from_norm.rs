@@ -65,7 +65,7 @@ pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<C
 /// The stereo descriptors of one normalised component, for comparison with C's (`stereo_replay`).
 pub fn canonical_stereo_of(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry) -> Result<crate::canon_stereo::Stereo, Unsupported> {
     let checked = std::panic::catch_unwind(|| {
-        let l = labelling(atoms, info)?.0;
+        let l = labelling_with(atoms, info, false)?.0;
         let m = atoms.len();
         // every numbering equivalent to the chosen one, as numbers per atom
         let mut group: Vec<Vec<usize>> = vec![(0..m).collect()];
@@ -147,8 +147,8 @@ fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
     }
-    if atoms_in.iter().any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]) {
-        return Err(Unsupported::Isotopes);
+    if std::env::var_os("NO_NORM_ISO").is_some() && atoms_in.iter().any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]) {
+        return iso_err(line!());
     }
     // the port may still hit a state it does not know: decline then
     std::panic::catch_unwind(|| normalised(atoms_in)).unwrap_or(Err(Unsupported::Tautomer))
@@ -157,10 +157,18 @@ fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let mut built = Vec::new();
     let mut protons = 0;
-    for mut atoms in norm::prep::prepare(atoms_in) {
+    let parts = norm::prep::prepare(atoms_in);
+    // isolated isotopic H atoms (D, T) among other components: C's order of them is not ported (ext 155, 158)
+    if atoms_in.iter().any(|a| a.el_number == 1 && a.valence == 0 && a.iso_atw_diff != 0) {
+        return iso_err(line!());
+    }
+    for mut atoms in parts {
         let info = norm::normalize(&mut atoms, false);
         if info.aromatic_error {
             return Err(Unsupported::OddBond);
+        }
+        if info.removed_iso != [0; 3] {
+            return iso_err(line!());
         }
         protons += info.removed_protons;
         // a lone proton is only counted, in `/p`
@@ -189,6 +197,10 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
     let drawn = geometry(atoms, &xyz, &removed);
     if drawn.parity.iter().all(|&p| p == 0) && drawn.bonds.iter().all(|b| b.is_empty()) {
         return Ok(());
+    }
+    if !c.iso.is_empty() {
+        // isotopic stereo layers are not ported
+        return iso_err(line!());
     }
     let s = canonical_stereo_of(atoms, info, &drawn)?;
     // where symmetry leaves an undefined parity, or drops only part of a set of equivalent elements, the result has
@@ -232,7 +244,29 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
     Ok(())
 }
 
+/// The isotope code of an atom as C orders equivalent atoms by it: (shift of the atomic mass, isotopic H); an atom
+/// with D or T but no shift counts as shift 0, atoms without isotopes come last, an explicit label (even +0) sorts
+/// after a D/T-only atom (C's `iso_atw_diff` is 0 = unlabelled, shift + 1 for shift >= 0, shift otherwise).
+pub(crate) const NO_ISO: u16 = 511 * 16;
+
+fn iso_code(a: &norm::Atom) -> u16 {
+    let (nt, nd) = (a.num_iso_h[2].max(0) as u16, a.num_iso_h[1].max(0) as u16);
+    let hc: u16 = if nt + nd == 0 { 0 } else { nt * 4 + nd };
+    let d = a.iso_atw_diff as i32;
+    let se: u16 = if d == 0 {
+        if hc > 0 { 256 } else { 511 }
+    } else {
+        let shift = if d >= 1 { d - 1 } else { d };
+        (256 + shift + i32::from(shift >= 0)) as u16
+    };
+    se * 16 + hc
+}
+
 fn labelling(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
+    labelling_with(atoms, info, true)
+}
+
+fn labelling_with(atoms: &[norm::Atom], info: &norm::NormInfo, with_iso: bool) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
     let m = atoms.len();
     let cadj: Vec<Vec<usize>> = atoms.iter().map(|a| a.neighbor.iter().map(|&n| n as usize).collect()).collect();
     // element ranks: C first, then alphabetically, but H atoms of the skeleton after everything
@@ -259,13 +293,75 @@ fn labelling(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Labelling, 
         .collect();
     let member: Vec<usize> = atoms.iter().map(|a| groups.iter().position(|(g, _)| g.id == a.endpoint).unwrap_or(usize::MAX)).collect();
     let shape: Vec<(u16, u16)> = groups.iter().map(|(g, _)| (g.mobile - g.negative, g.negative)).collect();
-    Ok((lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape)?, cadj))
+    let iso: Vec<u16> = atoms.iter().map(|a| if with_iso { iso_code(a) } else { NO_ISO }).collect();
+    Ok((lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)?, cadj))
+}
+
+fn empty_labelling() -> Labelling {
+    Labelling { rank: Vec::new(), order: Vec::new(), h: Vec::new(), tvec: Vec::new(), symmetry: Vec::new(), atom_at: Vec::new(), stabilizer: Vec::new(), iso: Vec::new() }
 }
 
 fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, Vec<u16>), Unsupported> {
     let m = atoms.len();
-    let (Labelling { rank, order, h, tvec, symmetry, .. }, cadj) = labelling(atoms, info)?;
+    let (Labelling { rank, order, h, tvec, symmetry, atom_at, iso: iso_codes, .. }, cadj) = labelling(atoms, info)?;
     let total_h: i32 = atoms.iter().map(|a| a.num_h as i32).sum();
+    if atoms.iter().any(|a| a.num_iso_h[0] != 0 || a.num_iso_h.iter().any(|&x| x < 0)) {
+        return iso_err(line!());
+    }
+    let iso_list: Vec<(u16, Option<i32>, u8, u8)> = (0..m)
+        .filter(|&r| iso_codes[r] != NO_ISO)
+        .map(|r| {
+            let a = &atoms[atom_at[r]];
+            let d = a.iso_atw_diff as i32;
+            (r as u16 + 1, if d == 0 { None } else { Some(if d >= 1 { d - 1 } else { d }) }, a.num_iso_h[2] as u8, a.num_iso_h[1] as u8)
+        })
+        .collect();
+    let iso_any = !iso_list.is_empty();
+    if iso_any {
+        // not ported: mobile groups with isotopes, isotope-induced stereo elements, isotopic H on stereo-capable atoms
+        if !info.groups.is_empty() {
+            return iso_err(line!());
+        }
+        let plain = labelling_with(atoms, info, false)?.0;
+        let class_of = |l: &Labelling| {
+            let mut c = vec![0u16; m];
+            for r in 0..m {
+                c[l.atom_at[r]] = l.symmetry[r];
+            }
+            c
+        };
+        let (c0, c1) = (class_of(&plain), class_of(&Labelling { atom_at: atom_at.clone(), symmetry: symmetry.clone(), ..empty_labelling() }));
+        for v in 0..m {
+            let nb = &cadj[v];
+            for (i, &a) in nb.iter().enumerate() {
+                for &b in &nb[i + 1..] {
+                    if c0[a] == c0[b] && c1[a] != c1[b] {
+                        return iso_err(line!());
+                    }
+                }
+            }
+            let (nt, nd) = (atoms[v].num_iso_h[2] as i32, atoms[v].num_iso_h[1] as i32);
+            // isotopic H on a heteroatom is written in a separate `/h` part by C (not ported), except on an alcohol O
+            if nt + nd > 0 && atoms[v].el_number != 6 {
+                let alcohol = atoms[v].el_number == 8
+                    && atoms[v].neighbor.len() == 2
+                    && atoms[v].neighbor.iter().any(|&c| {
+                        let c = &atoms[c as usize];
+                        c.el_number == 6 && c.bond_type.iter().all(|&t| t == 1)
+                    });
+                if !alcohol {
+                    return iso_err(line!());
+                }
+            }
+            if (nt > 0 || nd > 0) && cadj[v].len() >= 3 {
+                return iso_err(line!());
+            }
+            let nh = atoms[v].num_h as i32 - nt - nd;
+            if nt + nd > 0 && nh + nt + nd >= 2 && nh <= 1 && nt <= 1 && nd <= 1 && (nh > 0) as i32 + (nt > 0) as i32 + (nd > 0) as i32 >= 2 {
+                return iso_err(line!());
+            }
+        }
+    }
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for a in atoms {
         *counts.entry(a.elname.clone()).or_default() += 1;
@@ -274,7 +370,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         *counts.entry("H".into()).or_default() += total_h as u32;
     }
     let built = Component {
-        iso: Vec::new(),
+        iso: iso_list,
         bstereo: Vec::new(),
         meso: false,
         pseudo_p: false,
@@ -303,7 +399,7 @@ fn connection_table(adj: &[Vec<usize>], rank: &[u16], order: &[usize]) -> Vec<u1
     ct
 }
 
-type State = (u16, usize, (u16, u16));
+type State = (u16, usize, (u16, u16), u16);
 
 struct Labelling {
     rank: Vec<u16>,
@@ -317,6 +413,8 @@ struct Labelling {
     atom_at: Vec<usize>,
     /// generators of the symmetries of the chosen numbering, as permutations of positions
     stabilizer: Vec<Vec<usize>>,
+    /// the isotope code of the atom at each canonical position (see `iso_codes`)
+    iso: Vec<u16>,
 }
 
 /// Of the labellings equivalent to `bare`, the one with the lowest H layer and then the lowest mobile groups.
@@ -328,6 +426,7 @@ fn lowest_labelling(
     fixed: &[u16],
     member: &[usize],
     shape: &[(u16, u16)],
+    iso: &[u16],
 ) -> Result<Labelling, Unsupported> {
     const LIMIT: usize = 20_000;
     let m = adj.len();
@@ -339,19 +438,19 @@ fn lowest_labelling(
         let mut next = 0;
         state
             .into_iter()
-            .map(|(h, g, sh)| {
+            .map(|(h, g, sh, io)| {
                 if g == usize::MAX {
-                    return (h, g, sh);
+                    return (h, g, sh, io);
                 }
                 if names[g] == usize::MAX {
                     names[g] = next;
                     next += 1;
                 }
-                (h, names[g], sh)
+                (h, names[g], sh, io)
             })
             .collect::<Vec<State>>()
     };
-    let start = named(bare.order.iter().take(m).map(|&a| (fixed[a], member[a], shape.get(member[a]).copied().unwrap_or((0, 0)))).collect());
+    let start = named(bare.order.iter().take(m).map(|&a| (fixed[a], member[a], shape.get(member[a]).copied().unwrap_or((0, 0)), iso[a])).collect());
     // the generators in canonical numbers
     let moves: Vec<Vec<usize>> = generators.iter().map(|g| bare.order.iter().take(m).map(|&a| bare.canon_rank[g[a]] as usize - 1).collect()).collect();
     let key = |state: &[State]| {
@@ -363,7 +462,7 @@ fn lowest_labelling(
             .collect();
         // C's order comes out of its refinement search; ascending endpoint lists reproduce it in all but rare cases
         groups.sort_unstable();
-        (state.iter().map(|s| s.0).collect::<Vec<u16>>(), groups)
+        (state.iter().map(|s| s.0).collect::<Vec<u16>>(), groups, state.iter().map(|s| s.3).collect::<Vec<u16>>())
     };
     // every state reached, with the permutation that leads to it: states[i][r] = start[perm[i][r]]
     let mut seen = std::collections::HashMap::from([(start.clone(), 0)]);
@@ -448,5 +547,12 @@ fn lowest_labelling(
     let stabilizer = keeping.iter().map(|h| (0..m).map(|r| back[h[chosen[r]]]).collect()).collect();
     let order: Vec<usize> = bare.order.iter().take(m).copied().collect();
     let atom_at = (0..m).map(|r| order[chosen[r]]).collect();
-    Ok(Labelling { rank: bare.canon_rank.clone(), order, h, tvec, symmetry, atom_at, stabilizer })
+    Ok(Labelling { rank: bare.canon_rank.clone(), order, h, tvec, symmetry, atom_at, stabilizer, iso: best.2.clone() })
+}
+
+fn iso_err<T>(line: u32) -> Result<T, Unsupported> {
+    if std::env::var_os("NORM_WHY").is_some() {
+        eprintln!("ISOWHY line {line}");
+    }
+    Err(Unsupported::Isotopes)
 }
