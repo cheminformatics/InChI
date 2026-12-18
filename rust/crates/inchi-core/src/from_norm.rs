@@ -98,7 +98,7 @@ pub fn canonical_stereo_of(atoms: &[norm::Atom], info: &norm::NormInfo, geometry
             class[l.atom_at[r]] = l.symmetry[r];
         }
         // the ported removal chain at the first numbering, with C's convention for the symmetry ranks
-        let (removed, chain) = if info.groups.is_empty() && std::env::var_os("NO_CHAIN").is_none() {
+        let (removed, chain) = if std::env::var_os("NO_CHAIN").is_none() {
             let canon = &numberings[0];
             let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
             match crate::stereo::chain::removals(atoms, geometry, canon, &symm) {
