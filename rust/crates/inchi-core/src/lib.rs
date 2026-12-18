@@ -2309,7 +2309,7 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
     }
     let twin = sc.len() == 1 && built.len() > 1 && std::env::var_os("NO_STEREO_ORDER").is_none() && (0..built.len()).any(|j| j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat);
     let all_meso = !sc.is_empty() && sc.iter().all(|&i| built[i].meso) && std::env::var_os("NO_MULTI_MESO").is_none();
-    if (sc.len() > 1 || twin) && (all_meso || sc.iter().all(|&i| !built[i].meso)) {
+    if (sc.len() > 1 || twin) && (all_meso || sc.iter().all(|&i| !built[i].meso) || std::env::var_os("MIXED_MESO_OFF").is_none()) {
         let nb = built.len();
         let inv_of = |i: usize| !built[i].meso && built[i].stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
         let ttxt: Vec<String> = (0..nb).map(|i| { let inv = inv_of(i); built[i].stereo.iter().map(|&(n, p)| { let p = if inv && p != 3 { 3 - p } else { p }; format!("{n}{}", match p { 1 => '-', 2 => '+', _ => '?' }) }).collect::<Vec<_>>().join(",") }).collect();
@@ -2344,7 +2344,7 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
                     } else {
                         let mut k = j;
                         while k < nb && ttxt[k] == ttxt[j] {
-                            m.push(if inv_of(k) { '1' } else { '0' });
+                            m.push(if built[k].meso { '.' } else if inv_of(k) { '1' } else { '0' });
                             k += 1;
                         }
                         parts.push(if k - j > 1 { format!("{}*{}", k - j, ttxt[j]) } else { ttxt[j].clone() });
@@ -2353,7 +2353,7 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
                 }
                 s.push_str("/t");
                 s.push_str(&parts.join(";"));
-                if !all_meso {
+                if !(0..nb).filter(|&i| !ttxt[i].is_empty()).all(|i| built[i].meso) {
                     s.push_str("/m");
                     s.push_str(&m);
                     s.push_str("/s1");
