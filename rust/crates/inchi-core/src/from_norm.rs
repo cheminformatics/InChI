@@ -18,14 +18,14 @@ pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
 }
 
 /// For structures the hand-written rules decline: the normaliser's string.
-pub(super) fn fallback(atoms: &[InpAtom]) -> Option<String> {
+pub(super) fn fallback(atoms: &[InpAtom]) -> Result<String, Option<Unsupported>> {
     // the released C refuses atoms with more than 20 bonds (the reader here allows 50)
     if atoms.iter().any(|a| a.valence > 20) {
-        return None;
+        return Err(None);
     }
     // only single, double, triple and aromatic bonds are read as C reads them
     if atoms.iter().any(|a| a.bond_type[..a.valence as usize].iter().any(|t| !(1..=4).contains(t))) {
-        return None;
+        return Err(None);
     }
     let r = inchi_norm(atoms);
     if std::env::var_os("NORM_WHY").is_some() {
@@ -33,7 +33,7 @@ pub(super) fn fallback(atoms: &[InpAtom]) -> Option<String> {
             eprintln!("NORMWHY {e:?}");
         }
     }
-    r.ok()
+    r.map_err(Some)
 }
 
 pub struct CanonicalTables {
@@ -178,7 +178,8 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     for mut atoms in parts {
         let info = norm::normalize(&mut atoms, any_iso);
         if info.aromatic_error {
-            return Err(Unsupported::OddBond);
+            // C stops with "Cannot process aromatic bonds" (all 67 ccdc records it happens on)
+            return Err(Unsupported::CError);
         }
         if info.removed_iso != [0; 3] {
             return iso_err(line!());

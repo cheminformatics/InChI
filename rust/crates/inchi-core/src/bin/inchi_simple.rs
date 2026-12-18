@@ -25,6 +25,7 @@ fn main() {
                 } else {
                     match inchi_with(&r.atoms[..r.num_atoms as usize], ignore) {
                         Ok(s) => println!("{s}"),
+                        Err(inchi_core::Unsupported::CError) => println!("ERROR 9986"),
                         Err(e) => println!("UNSUPPORTED {e:?}"),
                     }
                 }
