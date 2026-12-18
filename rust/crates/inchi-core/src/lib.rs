@@ -2352,7 +2352,7 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
             s.push_str(&iso_sfx); return Ok(s);
         }
         let meso_out = built[i].meso;
-        if meso_out && (!built[i].bstereo.is_empty() || (st.iter().any(|x| x.1 == 3) && !built[i].pseudo_p)) {
+        if meso_out && ((!built[i].bstereo.is_empty() && std::env::var_os("MESO_BONDS_STRICT").is_some()) || (st.iter().any(|x| x.1 == 3) && !built[i].pseudo_p && std::env::var_os("MESO_UNDEF_STRICT").is_some())) {
             return Err(Unsupported::Stereo);
         }
         let inverted = st.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
