@@ -86,7 +86,7 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             for g in &l.stabilizer {
                 let next: Vec<usize> = group[i].iter().map(|&r| g[r]).collect();
                 if seen.insert(next.clone()) {
-                    if group.len() >= 2000 {
+                    if group.len() >= std::env::var("GROUP_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000usize) {
                         return Err(Unsupported::TooSymmetric);
                     }
                     group.push(next);
