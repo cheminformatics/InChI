@@ -597,7 +597,14 @@ fn main() {
                     *removal_classes.entry(format!("known pass: {key}")).or_default() += 1;
                 }
                 if std::env::var_os("NO_SHOT").is_none() {
-                    let key = shot_check(&c, &ours);
+                    let mut key = shot_check(&c, &ours);
+                    if let Ok(s) = &result {
+                        let mut t: Vec<(bool, usize)> = c.rmv.iter().map(|&(bond, k)| (bond, c.sym.iter().filter(|&&r| r == c.sym[k - 1]).count())).collect();
+                        let mut o = s.dropped.clone();
+                        t.sort();
+                        o.sort();
+                        key = format!("{key}; flip test {}", if t == o { "same" } else { "differs" });
+                    }
                     *removal_classes.entry(format!("final numbering shot: {key}")).or_default() += 1;
                 }
                 for key in paths_check(&c) {
