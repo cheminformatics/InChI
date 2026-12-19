@@ -78,6 +78,37 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
     let checked = std::panic::catch_unwind(|| {
         let l = labelling_with(atoms, info, with_iso)?.0;
         let m = atoms.len();
+        let mut pos_of = vec![0usize; m];
+        for r in 0..m {
+            pos_of[l.atom_at[r]] = r;
+        }
+        // the first numbering is the chosen one itself
+        let identity: Vec<u16> = (0..m).map(|a| pos_of[a] as u16 + 1).collect();
+        let mut class = vec![0u16; m];
+        for r in 0..m {
+            class[l.atom_at[r]] = l.symmetry[r];
+        }
+        // the ported removal chain at the first numbering, with C's convention for the symmetry ranks
+        let (removed, chain) = if std::env::var_os("NO_CHAIN").is_none() {
+            let canon = &identity;
+            let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
+            match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
+                Ok(r) => {
+                    let v = r.removed.clone();
+                    let sizes = v
+                        .iter()
+                        .map(|&(bond, number)| {
+                            let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
+                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
+                        })
+                        .collect();
+                    (Some(r), Ok(sizes))
+                }
+                Err(e) => (None, Err(e)),
+            }
+        } else {
+            (None, Err("tautomeric"))
+        };
         // every numbering equivalent to the chosen one, as numbers per atom. Only the numbers of the atoms the stereo
         // code reads (the stereo atoms and their neighbourhood) matter, so numberings are enumerated as the orbit of
         // the tuple of positions of those atoms under the stabiliser generators: the same set of distinct rank vectors
@@ -88,7 +119,12 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
         } else {
             let mut near = vec![false; m];
             for i in 0..m {
-                if geometry.parity[i] != 0 || !geometry.bonds[i].is_empty() {
+                // the elements left after C's removal passes (those only are listed); without the chain, the drawn ones
+                let (p, has_bond) = match &removed {
+                    Some(r) => (r.parity[i], r.far[i].iter().any(|_| true)),
+                    None => (geometry.parity[i], !geometry.bonds[i].is_empty()),
+                };
+                if p != 0 || has_bond {
                     near[i] = true;
                 }
             }
@@ -104,10 +140,6 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             }
             (0..m).filter(|&i| near[i]).collect()
         };
-        let mut pos_of = vec![0usize; m];
-        for r in 0..m {
-            pos_of[l.atom_at[r]] = r;
-        }
         let start: Vec<usize> = relevant.iter().map(|&a| pos_of[a]).collect();
         let mut tuples: Vec<Vec<usize>> = vec![start.clone()];
         let mut seen: std::collections::HashSet<Vec<usize>> = tuples.iter().cloned().collect();
@@ -136,31 +168,6 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
                 rank
             })
             .collect();
-        let mut class = vec![0u16; m];
-        for r in 0..m {
-            class[l.atom_at[r]] = l.symmetry[r];
-        }
-        // the ported removal chain at the first numbering, with C's convention for the symmetry ranks
-        let (removed, chain) = if std::env::var_os("NO_CHAIN").is_none() {
-            let canon = &numberings[0];
-            let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
-            match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
-                Ok(r) => {
-                    let v = r.removed.clone();
-                    let sizes = v
-                        .iter()
-                        .map(|&(bond, number)| {
-                            let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
-                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
-                        })
-                        .collect();
-                    (Some(r), Ok(sizes))
-                }
-                Err(e) => (None, Err(e)),
-            }
-        } else {
-            (None, Err("tautomeric"))
-        };
         let mut s = crate::canon_stereo::canonical_stereo(atoms, geometry, &class, &numberings, removed.as_ref());
         s.chain = chain;
         if info.groups.is_empty() && std::env::var_os("CHAIN_ALL").is_some() {
