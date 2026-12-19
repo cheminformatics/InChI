@@ -116,7 +116,7 @@ fn main() {
                     let value = |s: &str| num::<u16>(s.split_once('=').unwrap().1);
                     comp.info.groups.push(TGroup { id: num(f[0]), mobile: value(f[1]), negative: value(f[2]) });
                 }
-                "CHANGED" | "CANON" | "ORD" | "SYM" | "CT" | "TCT" | "GEOM" | "X" | "RH" | "STEREO" | "SC" | "SCI" | "SB" => {}
+                "CHANGED" | "CANON" | "ORD" | "SYM" | "CT" | "TCT" | "GEOM" | "X" | "RH" | "STEREO" | "SC" | "SCI" | "SB" | "ISTEREO" | "ISC" | "ISCI" | "ISB" | "Y" | "RANKS" | "TRY" | "TIE" | "PAR" | "BPAR" | "CALC" | "CTD" | "CTC" | "CRANK" | "CPAR" | "CNL" | "CBPAR" | "RMV" => {}
                 _ => panic!("unknown line {line:?}"),
             }
         }

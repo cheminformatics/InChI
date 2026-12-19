@@ -84,6 +84,10 @@ pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     let (mut net, _) = bns::init(atoms);
     forbidden::set_forbidden_edges(&mut net, atoms);
     info.aromatic_error = !alt_bonds::adjust_flow(&mut net, atoms);
+    if std::env::var_os("MARK_BEFORE").is_none() {
+        // C marks the atom types after the flow adjustment (radical pairs may have gone, bond orders moved)
+        totals = atom_type::mark_at_type(atoms);
+    }
     if totals[atom_type::tot::NUM_CHARGES] != 0 {
         protons::remove_protons_and_charges(&mut net, atoms, &mut totals, &mut info);
     }
