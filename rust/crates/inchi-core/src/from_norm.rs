@@ -243,8 +243,16 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
     if !main_any && !iso_any {
         return Ok(());
     }
+    let bond_drops = |s: &crate::canon_stereo::Stereo| -> Vec<usize> {
+        let mut v: Vec<usize> = s.chain.as_ref().map_or(Vec::new(), |c| c.iter().filter(|d| d.0).map(|d| d.1).collect());
+        v.extend(s.dropped.iter().filter(|d| d.0).map(|d| d.1));
+        v.sort_unstable();
+        v
+    };
+    let mut main_drops: Vec<usize> = Vec::new();
     let (bstereo, stereo, meso, doubtful_main) = if main_any {
         let s = canonical_stereo_of(atoms, info, &drawn)?;
+        main_drops = bond_drops(&s);
         let (b, t, m) = finish_stereo(&s)?;
         (b, t, m, true)
     } else {
@@ -257,7 +265,7 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
             eprintln!("WHY iso stereo listed {:?} chain {:?}", si.listed, si.chain);
         }
         // a stereo bond the symmetry pass drops: C keeps some of those in the isotopic layer (ring bonds, probes)
-        if si.chain.as_ref().map_or(true, |c| c.iter().any(|d| d.0)) || si.dropped.iter().any(|d| d.0) {
+        if si.chain.is_err() || (!bond_drops(&si).is_empty() && bond_drops(&si) != main_drops && std::env::var_os("ISO_DROPS_STRICT").is_none()) || (std::env::var_os("ISO_DROPS_STRICT").is_some() && bond_drops(&si).len() > 0) {
             return iso_err(line!());
         }
         let (ib, it, im) = finish_stereo(&si)?;
