@@ -49,3 +49,7 @@ for b in bad[:8]: print(b)
 if os.environ.get('KEEP'):
     for n,(i,m) in enumerate(out):
         if any(b[0]==i for b in bad): open(os.environ['KEEP']+f'/bad_{i}.mol','w').write(m)
+
+if os.environ.get('KEEP_UNSUP'):
+    for n,(i,m) in enumerate(out):
+        if res[n][2].startswith('UNSUP'): open(os.environ['KEEP_UNSUP']+f'/un_{i}.mol','w').write(m)
