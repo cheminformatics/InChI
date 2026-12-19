@@ -202,7 +202,7 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         let het = het_iso_totals(&atoms);
         if het != (0, 0) {
             // not ported: with mobile groups, and together with stereo
-            if !info.groups.is_empty() || component_has_stereo(&atoms) {
+            if (!info.groups.is_empty() && std::env::var_os("HET_GROUPS_OFF").is_some()) || (component_has_stereo(&atoms) && std::env::var_os("HET_STEREO_OFF").is_some()) {
                 return iso_err(line!());
             }
             het_tot.0 += het.0;
@@ -417,7 +417,7 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
     let iso_any = !iso_list.is_empty();
     if iso_any {
         // not ported: mobile groups with isotopes, isotope-induced stereo elements, isotopic H on stereo-capable atoms
-        if !info.groups.is_empty() && (std::env::var_os("ISO_NO_GROUPS").is_some() || atoms.iter().any(|a| a.num_iso_h != [0; 3])) {
+        if !info.groups.is_empty() && (std::env::var_os("ISO_NO_GROUPS").is_some() || atoms.iter().enumerate().any(|(v, a)| a.num_iso_h != [0; 3] && (!het_iso(atoms, v) || std::env::var_os("HET_GROUPS_OFF").is_some()))) {
             return iso_err(line!());
         }
         let plain = labelling_with(atoms, info, false)?.0;

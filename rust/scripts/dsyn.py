@@ -60,3 +60,7 @@ ok=sum(1 for i,c,r in res if c==r); bad=[(i,c,r) for i,c,r in res if r.startswit
 uns=sum(1 for i,c,r in res if r.startswith('UNSUP'))
 print('n',len(res),'ok',ok,'unsup',uns,'bad',len(bad))
 for b in bad[:8]: print(b)
+
+if os.environ.get('KEEP_UNSUP'):
+    for n,(i,m) in enumerate(out):
+        if res[n][2].startswith('UNSUP'): open(os.environ['KEEP_UNSUP']+f'/un_{i}.mol','w').write(m)
