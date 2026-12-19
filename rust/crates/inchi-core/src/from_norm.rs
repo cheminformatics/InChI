@@ -128,7 +128,10 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
                     near[i] = true;
                 }
             }
-            for _ in 0..3 {
+            // `canon_stereo` reads the numbers of the element atoms and of their neighbours; a cumulene's middle atom lies
+            // chain/2 bonds along the bond
+            let reach = if std::env::var_os("REACH3").is_some() { 3 } else { 1 + geometry.bonds.iter().flatten().map(|b| (b.parity / 8) as usize / 2).max().unwrap_or(0) };
+            for _ in 0..reach {
                 let prev = near.clone();
                 for i in 0..m {
                     if prev[i] {
