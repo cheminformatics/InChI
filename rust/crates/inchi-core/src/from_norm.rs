@@ -78,28 +78,60 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
     let checked = std::panic::catch_unwind(|| {
         let l = labelling_with(atoms, info, with_iso)?.0;
         let m = atoms.len();
-        // every numbering equivalent to the chosen one, as numbers per atom
-        let mut group: Vec<Vec<usize>> = vec![(0..m).collect()];
-        let mut seen: std::collections::HashSet<Vec<usize>> = group.iter().cloned().collect();
+        // every numbering equivalent to the chosen one, as numbers per atom. Only the numbers of the atoms the stereo
+        // code reads (the stereo atoms and their neighbourhood) matter, so numberings are enumerated as the orbit of
+        // the tuple of positions of those atoms under the stabiliser generators: the same set of distinct rank vectors
+        // on those atoms, without the permutations of far-away equivalent atoms (`FULL_GROUP=1`: all of the group).
+        let full = std::env::var_os("FULL_GROUP").is_some();
+        let relevant: Vec<usize> = if full {
+            (0..m).collect()
+        } else {
+            let mut near = vec![false; m];
+            for i in 0..m {
+                if geometry.parity[i] != 0 || !geometry.bonds[i].is_empty() {
+                    near[i] = true;
+                }
+            }
+            for _ in 0..3 {
+                let prev = near.clone();
+                for i in 0..m {
+                    if prev[i] {
+                        for &n in &atoms[i].neighbor {
+                            near[n as usize] = true;
+                        }
+                    }
+                }
+            }
+            (0..m).filter(|&i| near[i]).collect()
+        };
+        let mut pos_of = vec![0usize; m];
+        for r in 0..m {
+            pos_of[l.atom_at[r]] = r;
+        }
+        let start: Vec<usize> = relevant.iter().map(|&a| pos_of[a]).collect();
+        let mut tuples: Vec<Vec<usize>> = vec![start.clone()];
+        let mut seen: std::collections::HashSet<Vec<usize>> = tuples.iter().cloned().collect();
         let mut i = 0;
-        while i < group.len() {
+        while i < tuples.len() {
             for g in &l.stabilizer {
-                let next: Vec<usize> = group[i].iter().map(|&r| g[r]).collect();
-                if seen.insert(next.clone()) {
-                    if group.len() >= std::env::var("GROUP_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000usize) {
+                let next: Vec<usize> = tuples[i].iter().map(|&p| g[p]).collect();
+                if !seen.contains(&next) {
+                    if tuples.len() >= std::env::var("GROUP_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000usize) {
                         return Err(Unsupported::TooSymmetric);
                     }
-                    group.push(next);
+                    seen.insert(next.clone());
+                    tuples.push(next);
                 }
             }
             i += 1;
         }
-        let numberings: Vec<Vec<u16>> = group
+        let numberings: Vec<Vec<u16>> = tuples
             .iter()
-            .map(|k| {
-                let mut rank = vec![0u16; m];
-                for r in 0..m {
-                    rank[l.atom_at[k[r]]] = r as u16 + 1;
+            .map(|t| {
+                // atoms the stereo code never reads keep their position as number
+                let mut rank: Vec<u16> = (0..m).map(|a| pos_of[a] as u16 + 1).collect();
+                for (j, &a) in relevant.iter().enumerate() {
+                    rank[a] = t[j] as u16 + 1;
                 }
                 rank
             })
