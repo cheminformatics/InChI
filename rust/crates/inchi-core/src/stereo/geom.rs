@@ -185,6 +185,10 @@ pub fn atom_parity(atoms: &[Atom], xyz: &[[f64; 3]], removed: &[RemovedH], c: us
     if !matches!(nb.len(), 3 | 4) {
         return PARITY_NONE;
     }
+    // more positions than the centre type has bonds (explicit H left on the atom after a proton was removed): C finds no parity
+    if nb.len() > must && std::env::var_os("NB_MORE_OK").is_none() {
+        return PARITY_NONE;
+    }
     let num_z = nb.iter().filter(|&&(_, k)| k != Z::None).count();
     let b2d = num_z > 0 && nb.iter().all(|&(_, k)| k != Z::Solid);
     for (v, kind) in &mut nb {

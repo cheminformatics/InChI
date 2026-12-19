@@ -176,7 +176,16 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         return iso_err(line!());
     }
     for mut atoms in parts {
+        let h0: Vec<i8> = atoms.iter().map(|a| a.num_h).collect();
         let info = norm::normalize(&mut atoms, any_iso);
+        // an atom that lost or gained a proton keeps no folded explicit H for the stereo (C's list has none for it)
+        if std::env::var_os("KEEP_REMOVED_H").is_none() {
+            for (a, &h) in atoms.iter_mut().zip(&h0) {
+                if a.num_h != h {
+                    a.removed_h.clear();
+                }
+            }
+        }
         if info.aromatic_error {
             // C stops with "Cannot process aromatic bonds" (all 67 ccdc records it happens on)
             return Err(Unsupported::CError);

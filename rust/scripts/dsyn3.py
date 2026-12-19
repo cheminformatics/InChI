@@ -31,6 +31,14 @@ def mod(rec):
         ch=[f'{i+1:4d}{random.choice([-1,1]):4d}' for i in pick]
         extra=[f'M  CHG{len(ch):3d}'+''.join(ch)]
         return '\n'.join(L[:4+na+nb]+rest[:k]+extra+rest[k:])
+    if MUT=='elem':
+        # replace the element of 1-2 heavy atoms (tautomer and charge rules depend on it)
+        el=[x[31:34].strip() for x in atoms]
+        heavy=[i for i in range(na) if el[i] not in ('H','D','T')]
+        for i in random.sample(heavy,min(len(heavy),random.randint(1,2))):
+            e=random.choice(['N','O','S','P','C','Cl','Se','B','Si'])
+            atoms[i]=atoms[i][:31]+f'{e:<3}'+atoms[i][34:]
+        return '\n'.join(L[:4]+atoms+bonds+rest)
     if MUT=='wedge':
         # flip, add or drop wedge marks on 1-3 bonds
         pick=random.sample(range(nb),min(nb,random.randint(1,3)))
