@@ -41,6 +41,23 @@ pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 /// (the result is then only correct for structures without real stereochemistry; used for measuring).
 pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsupported> {
     // what the hand-written rules decline, the ported normaliser may answer
+    // a charged radical atom in an aromatic (type 4) system: C may fail with 'Cannot process aromatic bonds' (-9986),
+    // which neither path detects (found by dsyn3)
+    if atoms_in.iter().any(|a| a.radical != 0 && a.charge != 0 && (0..a.valence as usize).any(|k| a.bond_type[k] == 4)) {
+        return Err(Unsupported::Charge);
+    }
+    // a multiple bond to a hydrogen atom (found by dsyn3): C leaves the other atom without implicit H
+    if atoms_in.iter().any(|a| (0..a.valence as usize).any(|k| a.bond_type[k] >= 2 && (a.el_number == 1 || atoms_in[a.neighbor[k] as usize].el_number == 1))) {
+        return Err(Unsupported::OddBond);
+    }
+    if !ignore_stereo && std::env::var_os("PORTED_FIRST").is_some() {
+        match from_norm::fallback(atoms_in) {
+            Ok(s) => return Ok(s),
+            Err(Some(Unsupported::CError)) => return Err(Unsupported::CError),
+            Err(_) if std::env::var_os("PORTED_ONLY").is_some() => return Err(Unsupported::Stereo),
+            Err(_) => {}
+        }
+    }
     checked_drawn(atoms_in, ignore_stereo).or_else(|declined| {
         if ignore_stereo {
             return Err(declined);
@@ -2877,7 +2894,10 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     }
     // mirror-image components: C lists the inverted one (/m1) first
     let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
-    (a.charge != 0).cmp(&(b.charge != 0)).then(inverted(b).cmp(&inverted(a)))
+    if std::env::var_os("CHARGE_FIRST").is_some() {
+        return (a.charge != 0).cmp(&(b.charge != 0)).then(inverted(b).cmp(&inverted(a)));
+    }
+    inverted(b).cmp(&inverted(a)).then((a.charge != 0).cmp(&(b.charge != 0)))
 }
 
 #[cfg(test)]
