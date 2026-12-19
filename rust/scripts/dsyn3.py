@@ -31,6 +31,14 @@ def mod(rec):
         ch=[f'{i+1:4d}{random.choice([-1,1]):4d}' for i in pick]
         extra=[f'M  CHG{len(ch):3d}'+''.join(ch)]
         return '\n'.join(L[:4+na+nb]+rest[:k]+extra+rest[k:])
+    if MUT=='wedge':
+        # flip, add or drop wedge marks on 1-3 bonds
+        pick=random.sample(range(nb),min(nb,random.randint(1,3)))
+        for j in pick:
+            o=bonds[j]
+            if int(o[6:9])!=1: continue
+            bonds[j]=o[:9]+f'{random.choice([0,1,6,1,6]):3d}'+o[12:]
+        return '\n'.join(L[:4+na]+bonds+rest)
     pick=random.sample(range(nb),min(nb,random.randint(1,2)))
     for j in pick:
         o=bonds[j]
