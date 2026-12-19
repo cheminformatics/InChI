@@ -958,6 +958,9 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
         }
         let mut iso_new_centre = false;
         let iso_list: Vec<(u16, Option<i32>, u8, u8)> = if has_iso {
+            if std::env::var_os("LEGACY_ISO").is_none() {
+                return Err(Unsupported::Isotopes);
+            }
             // isotope-induced stereo (equivalent neighbours of a stereo-capable atom that differ isotopically) is not ported
             let iso_col: Vec<u32> = {
                 let mut col: Vec<u32> = (0..m).map(|l| st_symm[l] as u32 * 1024 + iso_code(l) as u32).collect();
@@ -995,6 +998,11 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                 let dbl: Vec<usize> = (0..a.valence as usize).filter(|&k| a.bond_type[k] != 1).map(|k| a.neighbor[k] as usize).collect();
                 let others: Vec<usize> = cadj[x].iter().cloned().filter(|&y| !dbl.contains(&idx[members[y]])).collect();
                 let capable = if dbl.is_empty() { cadj[x].len() >= 3 } else { others.len() >= 2 };
+                // equivalent doubly-bonded neighbours (sulfone, phosphate O) that the labels tell apart: C lists the atom as a `?` centre
+                let dbl_loc: Vec<usize> = cadj[x].iter().cloned().filter(|&y| dbl.contains(&idx[members[y]])).collect();
+                if dbl_loc.iter().enumerate().any(|(i, &u)| dbl_loc.iter().skip(i + 1).any(|&w| st_symm[u] == st_symm[w] && iso_col[u] != iso_col[w])) {
+                    return Err(Unsupported::Isotopes);
+                }
                 let bare_eq = others.iter().enumerate().any(|(i, &u)| others.iter().skip(i + 1).any(|&w| st_symm[u] == st_symm[w]));
                 let all_diff = others.iter().enumerate().all(|(i, &u)| others.iter().skip(i + 1).all(|&w| iso_col[u] != iso_col[w]));
                 let split = if dbl.is_empty() { bare_eq && all_diff } else { others.iter().enumerate().any(|(i, &u)| others.iter().skip(i + 1).any(|&w| st_symm[u] == st_symm[w] && iso_col[u] != iso_col[w])) };
@@ -2128,7 +2136,7 @@ fn inchi_drawn(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, Unsu
                 stereo.sort_unstable();
             }
         }
-        if (iso_new_centre && !(stereo.is_empty() && bstereo.is_empty())) || (has_iso && borb_mixed) {
+        if (iso_new_centre && !(stereo.is_empty() && bstereo.is_empty())) || (has_iso && borb_mixed) || (has_iso && !(stereo.is_empty() && bstereo.is_empty()) && std::env::var_os("LEGACY_ISO_STEREO").is_none()) {
             return Err(Unsupported::Isotopes); // C appends an isotopic stereo layer: not ported
         }
         built.push(Component {
@@ -2268,6 +2276,11 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
         }
     }
     let has_st = built.iter().any(|c| !c.stereo.is_empty() || !c.bstereo.is_empty() || c.ilayer);
+    // equal structures that differ in charge and in isotopes: C compares the isotopic layer before the charge (ccdc, alex
+    // probes), the order used here compares the charge first
+    if iso_out && built.iter().enumerate().any(|(i, a)| built[i + 1..].iter().any(|b| a.ct == b.ct && a.nat == b.nat && a.h == b.h && a.tvec == b.tvec && a.charge != b.charge && a.iso != b.iso)) {
+        return Err(Unsupported::Isotopes);
+    }
     if iso_out && built.iter().any(|c| c.meso && (!c.ported || std::env::var_os("ISO_MESO_STRICT").is_some())) { return Err(Unsupported::Isotopes); }
     if iso_out && (p_layer != 0 || (has_st && (1..built.len()).any(|j| compare_components(&built[j - 1], &built[j]) == std::cmp::Ordering::Equal))) {
         return Err(Unsupported::Isotopes);
