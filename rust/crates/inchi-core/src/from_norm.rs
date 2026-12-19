@@ -121,7 +121,8 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             for i in 0..m {
                 // the elements left after C's removal passes (those only are listed); without the chain, the drawn ones
                 let (p, has_bond) = match &removed {
-                    Some(r) => (r.parity[i], r.far[i].iter().any(|_| true)),
+                    // `parity` is the state after `UnmarkNonStereo` only: the centres the later passes remove are not listed either
+                    Some(r) => (if r.removed.contains(&(false, identity[i] as usize)) { 0 } else { r.parity[i] }, !r.far[i].is_empty()),
                     None => (geometry.parity[i], !geometry.bonds[i].is_empty()),
                 };
                 if p != 0 || has_bond {
@@ -664,10 +665,16 @@ fn lowest_labelling(
         }
         symmetry[r] = lowest[class];
     }
-    // equally large groups with several mobile H, one inside the range of the other: C may list the inner one first
-    // (mcule #9999); with one H it never did on the replayed components
+    // equally large, symmetry-equivalent groups with several mobile H, one inside the range of the other: C may list the
+    // inner one first (mcule #9999, ext #1659); with one H it never did on the replayed components. Groups that are not
+    // equivalent come out in the ascending order used here
+    let classes = |ends: &[u16]| {
+        let mut v: Vec<u16> = ends.iter().map(|&e| symmetry[e as usize - 1]).collect();
+        v.sort_unstable();
+        v
+    };
     let nested = |a: &[u16], b: &[u16]| a.len() == b.len() && a.first() < b.first() && a.last() > b.last();
-    if best.1.iter().any(|a| best.1.iter().any(|b| a.2 .0 >= 2 && b.2 .0 >= 2 && nested(&a.1, &b.1))) {
+    if best.1.iter().any(|a| best.1.iter().any(|b| a.2 .0 >= 2 && b.2 .0 >= 2 && nested(&a.1, &b.1) && classes(&a.1) == classes(&b.1))) {
         return Err(Unsupported::Tautomer);
     }
     let mut tvec = Vec::new();

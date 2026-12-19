@@ -79,11 +79,23 @@ pub struct NormInfo {
 /// alternating bonds, 1,3 mobile-H groups, non-stereo marking.
 /// `isotopic`: some atom or H of the whole structure is isotopic.
 pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
+    // `FIX_AROM_RADICAL`: a doublet on a two-neighbour aromatic atom is traded for an H while the aromatic bonds are
+    // resolved. C's braces make this apply to the first such atom only
+    let arom_radical = atoms.iter().position(|a| a.radical == 2 && a.neighbor.len() == 2 && a.bond_type[..] == [4, 4]);
+    if let Some(i) = arom_radical {
+        atoms[i].radical = 0;
+        atoms[i].num_h += 1;
+    }
     let mut totals = atom_type::mark_at_type(atoms);
     let mut info = NormInfo::default();
     let (mut net, _) = bns::init(atoms);
     forbidden::set_forbidden_edges(&mut net, atoms);
-    info.aromatic_error = !alt_bonds::adjust_flow(&mut net, atoms);
+    if let Some(i) = arom_radical {
+        info.aromatic_error = !alt_bonds::adjust_flow(&mut net, atoms);
+        atoms[i].radical = 2;
+        atoms[i].num_h -= 1;
+    }
+    info.aromatic_error |= !alt_bonds::adjust_flow(&mut net, atoms);
     if std::env::var_os("MARK_BEFORE").is_none() {
         // C marks the atom types after the flow adjustment (radical pairs may have gone, bond orders moved)
         totals = atom_type::mark_at_type(atoms);

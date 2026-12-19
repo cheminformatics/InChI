@@ -2950,6 +2950,23 @@ mod tests {
         assert_eq!(inchi(&mol(&["C", "C", "O", "O"], &[(1, 2, 1), (2, 3, 2), (2, 4, 1)])).unwrap(), "InChI=1S/C2H4O2/c1-2(3)4/h1H3,(H,3,4)");
         assert_eq!(inchi(&mol(&["C", "C", "O", "N"], &[(1, 2, 1), (2, 3, 2), (2, 4, 1)])).unwrap(), "InChI=1S/C2H5NO/c1-2(3)4/h1H3,(H2,3,4)");
     }
+
+    /// phenyl radical drawn with aromatic bonds: the answer must not depend on which atom carries the doublet
+    #[test]
+    fn aromatic_radical_in_any_position() {
+        let ring: Vec<(usize, usize, u8)> = (1..=6).map(|i| (i, i % 6 + 1, 4)).collect();
+        for at in 1..=6 {
+            let sdf = mol(&["C"; 6], &ring).replace("M  END", &format!("M  RAD  1{at:4}   2\nM  END"));
+            assert_eq!(inchi(&sdf).unwrap(), "InChI=1S/C6H5/c1-2-4-6-5-3-1/h1-5H");
+        }
+    }
+
+    /// two mobile-H groups of equal size, one numbered inside the other, not equivalent by symmetry
+    #[test]
+    fn nested_mobile_groups() {
+        let bonds = [(1, 2, 1), (1, 3, 1), (3, 4, 1), (4, 5, 1), (5, 6, 1), (5, 7, 2), (1, 8, 2)];
+        assert_eq!(inchi(&mol(&["C", "N", "S", "C", "C", "N", "O", "N"], &bonds)).unwrap(), "InChI=1S/C3H7N3OS/c4-2(7)1-8-3(5)6/h1H2,(H2,4,7)(H3,5,6)");
+    }
 }
 
 /// True if atom `v` lies in a ring system with cyclomatic number >= 2 (fused/bridged rings).
