@@ -50,11 +50,11 @@ pub fn inchi_with(atoms_in: &[InpAtom], ignore_stereo: bool) -> Result<String, U
     if atoms_in.iter().any(|a| (0..a.valence as usize).any(|k| a.bond_type[k] >= 2 && (a.el_number == 1 || atoms_in[a.neighbor[k] as usize].el_number == 1))) {
         return Err(Unsupported::OddBond);
     }
-    if !ignore_stereo && std::env::var_os("PORTED_FIRST").is_some() {
+    if !ignore_stereo && std::env::var_os("LEGACY_FIRST").is_none() {
         match from_norm::fallback(atoms_in) {
             Ok(s) => return Ok(s),
             Err(Some(Unsupported::CError)) => return Err(Unsupported::CError),
-            Err(_) if std::env::var_os("PORTED_ONLY").is_some() => return Err(Unsupported::Stereo),
+            Err(_) if std::env::var_os("PORTED_ONLY").is_some() || (std::env::var_os("CHARGED_LEGACY").is_none() && atoms_in.iter().any(|a| a.charge != 0)) => return Err(Unsupported::Charge),
             Err(_) => {}
         }
     }
@@ -2830,6 +2830,10 @@ fn formula_items(f: &str) -> Vec<(String, i64)> {
 }
 
 /// `CompINChI2` restricted to what this subset can differ in.
+fn inverted_first(a: &Component, b: &Component, inv: &dyn Fn(&Component) -> bool) -> std::cmp::Ordering {
+    inv(b).cmp(&inv(a))
+}
+
 fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     use std::cmp::Ordering::*;
     let (fa, fb) = (formula_items(&a.formula), formula_items(&b.formula));
@@ -2879,7 +2883,7 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     if o != Equal {
         return o;
     }
-    if a.charge != 0 && b.charge != 0 {
+    if a.charge != 0 && b.charge != 0 && std::env::var_os("CHARGE_BEFORE_STEREO").is_some() {
         return a.charge.cmp(&b.charge);
     }
     // identical structures: the one with the larger stereo descriptors first, those without stereo last (as printed,
@@ -2891,6 +2895,10 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     let o = printed(b).cmp(&printed(a));
     if o != Equal && std::env::var_os("NO_STEREO_ORDER").is_none() {
         return o;
+    }
+    if a.charge != 0 && b.charge != 0 {
+        let inv = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
+        return inverted_first(a, b, &inv).then(a.charge.cmp(&b.charge));
     }
     // mirror-image components: C lists the inverted one (/m1) first
     let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
