@@ -6,3 +6,9 @@ members = ["crates/inchi-key", "crates/inchi-data", "crates/inchi-mol", "crates/
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+[workspace.lints.clippy]
+# The graph code follows the C sources, which index parallel arrays by atom number.
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"

@@ -172,7 +172,14 @@ impl Search<'_> {
             self.switch[y2]?;
             let (w, z, link) = self.switch_of(y2);
             if w == x {
-                return Some((if (y + z) % 2 != 0 { z } else { prim(z) }, link));
+                return Some((
+                    if !(y + z).is_multiple_of(2) {
+                        z
+                    } else {
+                        prim(z)
+                    },
+                    link,
+                ));
             }
             if w == y2 {
                 return None;

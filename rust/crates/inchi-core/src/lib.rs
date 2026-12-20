@@ -183,11 +183,11 @@ fn write_inchi(
         }
         i += k;
     }
-    if empty != parts.len() || (empty == 0 && !parts.is_empty()) {
-        if parts.iter().any(|p| !p.is_empty()) {
-            s.push_str("/h");
-            s.push_str(&parts.join(";"));
-        }
+    if (empty != parts.len() || (empty == 0 && !parts.is_empty()))
+        && parts.iter().any(|p| !p.is_empty())
+    {
+        s.push_str("/h");
+        s.push_str(&parts.join(";"));
     }
     // proton layer
     let p_layer = p_total;
@@ -304,7 +304,7 @@ fn write_inchi(
                 .collect::<Vec<_>>()
                 .join(",")
         };
-        let raw: Vec<String> = built.iter().map(|c| fmt_c(c)).collect();
+        let raw: Vec<String> = built.iter().map(fmt_c).collect();
         let mut txt: Vec<String> = Vec::new();
         let mut i = 0;
         while i < built.len() {
@@ -363,7 +363,7 @@ fn write_inchi(
                     .stereo
                     .iter()
                     .find(|x| x.1 != 3)
-                    .map_or(false, |x| x.1 == 2)
+                    .is_some_and(|x| x.1 == 2)
         };
         let ttxt: Vec<String> = (0..nb)
             .map(|i| {
@@ -608,7 +608,7 @@ fn write_inchi(
             return Ok(s);
         }
         let meso_out = built[i].meso;
-        let inverted = st.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
+        let inverted = st.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
         let txt: Vec<String> = st
             .iter()
             .map(|&(n, p)| {
@@ -794,11 +794,7 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     // identical structures: the one with the larger stereo descriptors first, those without stereo last (as printed,
     // that is after the inversion that makes the first defined parity `-`)
     let printed = |c: &Component| -> (Vec<(u16, u16, i8)>, Vec<(u16, i8)>) {
-        let inv = c
-            .stereo
-            .iter()
-            .find(|x| x.1 != 3)
-            .map_or(false, |x| x.1 == 2);
+        let inv = c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
         (
             c.bstereo.iter().map(|&(h, l, p)| (h, l, p)).collect(),
             c.stereo
@@ -812,21 +808,11 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
         return o;
     }
     if a.charge != 0 && b.charge != 0 {
-        let inv = |c: &Component| {
-            c.stereo
-                .iter()
-                .find(|x| x.1 != 3)
-                .map_or(false, |x| x.1 == 2)
-        };
+        let inv = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
         return inverted_first(a, b, &inv).then(a.charge.cmp(&b.charge));
     }
     // mirror-image components: C lists the inverted one (/m1) first
-    let inverted = |c: &Component| {
-        c.stereo
-            .iter()
-            .find(|x| x.1 != 3)
-            .map_or(false, |x| x.1 == 2)
-    };
+    let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
     inverted(b)
         .cmp(&inverted(a))
         .then((a.charge != 0).cmp(&(b.charge != 0)))

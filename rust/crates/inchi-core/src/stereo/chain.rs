@@ -72,7 +72,7 @@ pub fn removals(
             isotopic.then(|| atoms.iter().map(|a| a.num_iso_h).collect());
         let u = Unmark {
             neighbor: &neighbor,
-            rank: &symm,
+            rank: symm,
             ring_system: &ring,
             num_h: &num_h,
             endpoint: &endpoint,
@@ -141,8 +141,8 @@ pub fn removals(
         neighbor: &neighbor,
         parity: &parity,
         on_stereo_bond: &on_bond,
-        rank: &symm,
-        canon: &canon,
+        rank: symm,
+        canon,
         ring_system: &ring,
         bonds: &bonds.clone(),
         z_prod: &z_prod.clone(),
@@ -194,7 +194,7 @@ pub fn removals(
                         && (z_prod[i][k] as i32).abs() >= 50
                     {
                         match bond_table_parity(
-                            &neighbor, &parity, &bonds, &z_prod, i, far, k, &canon,
+                            &neighbor, &parity, &bonds, &z_prod, i, far, k, canon,
                         ) {
                             Some(v) => v,
                             None => return Err("bond parity error"),
@@ -242,8 +242,8 @@ pub fn removals(
         .collect();
     let fixed = Fixed {
         neighbor: &neighbor,
-        canon: &canon,
-        symm: &symm,
+        canon,
+        symm,
         ring_system: &ring,
         num_h: &num_h,
         nl: &nl,

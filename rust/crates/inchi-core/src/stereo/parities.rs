@@ -212,8 +212,7 @@ pub fn identical(
         inverted
     };
     if inverted != 0 {
-        let unvisited =
-            visit.visited1.iter().any(|&x| x == 0) || visit.visited2.iter().any(|&x| x == 0);
+        let unvisited = visit.visited1.contains(&0) || visit.visited2.contains(&0);
         if unvisited {
             if inverted == 1 {
                 return 0;
@@ -492,8 +491,7 @@ pub fn identical(
             }
             let parity12 = if s1 { parity1 } else { parity2 };
             if well_defined(parity) && parity == parity12 {
-                if prev.is_some() && ring {
-                    let prev = prev.unwrap();
+                if let (Some(prev), true) = (prev, ring) {
                     if (t.symm[cur] == t.symm[i01] && t.symm[prev] == t.symm[i02])
                         || (t.symm[cur] == t.symm[i02] && t.symm[prev] == t.symm[i01])
                     {

@@ -681,9 +681,9 @@ pub struct KnownResult {
 /// `bonds[i]`: (far atom, parity with flags, position); returns `None` where C would signal an error.
 pub fn known_pass(
     base: &Known,
-    sap: &mut Vec<u8>,
-    bonds: &mut Vec<Vec<(u16, u8, u8)>>,
-    z_prod: &mut Vec<Vec<i16>>,
+    sap: &mut [u8],
+    bonds: &mut [Vec<(u16, u8, u8)>],
+    z_prod: &mut [Vec<i16>],
 ) -> Option<KnownResult> {
     let n = base.parity.len();
     let mut parity = base.parity.to_vec();
@@ -709,7 +709,7 @@ pub fn known_pass(
     };
     view(&parity, bonds, z_prod, &mut |k| {
         set_known_centre_parities(k, sap)?;
-        result.sap_set = sap.clone();
+        result.sap_set = sap.to_vec();
         mark_known_equal_centre_parities(k, sap);
         Some(())
     })?;
@@ -730,7 +730,7 @@ pub fn known_pass(
         }
     }
     // the centre marking comes before the bond functions in C, but only reads centres
-    result.sap_marked = sap.clone();
+    result.sap_marked = sap.to_vec();
     loop {
         let mut removed_now = 0;
         let mut centres = Vec::new();
@@ -744,24 +744,18 @@ pub fn known_pass(
         removed_now += centres.len();
         result.centres.extend(centres);
         let mut gone = Vec::new();
-        let sap_now = sap.clone();
+        let sap_now = sap.to_vec();
         view(&parity, bonds, z_prod, &mut |k| {
             gone = remove_known_non_stereo_bonds(k, &sap_now, &bp)?;
             Some(())
         })?;
         // delete the bonds at both ends (`RemoveOneStereoBond`)
-        for &(i1, n1) in gone.iter().rev() {
-            let _ = n1;
-            let _ = i1;
-        }
         let mut seen: Vec<(usize, usize)> = Vec::new();
         for (i1, n1) in gone {
             // the bond list may have shifted after an earlier removal at the same atom
             let far = bonds_far(&seen, bonds, i1, n1);
             let Some(far) = far else { continue };
-            let Some(m) = bonds[far].iter().position(|b| b.0 as usize == i1) else {
-                return None;
-            };
+            let m = bonds[far].iter().position(|b| b.0 as usize == i1)?;
             bonds[i1].remove(n1_after(&seen, i1, n1));
             z_prod[i1].remove(n1_after(&seen, i1, n1));
             bonds[far].remove(m);

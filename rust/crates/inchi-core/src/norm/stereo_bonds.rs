@@ -103,11 +103,10 @@ fn mark_blocks(bonds: &mut [Bond], adj: &[Vec<usize>]) {
                     count += 1;
                     low[u] = count;
                     number[u] = count;
-                } else if atoms.len() < 2 || u != atoms[atoms.len() - 2] {
-                    if number[u] < number[i] {
-                        edges.push(w);
-                        low[i] = low[i].min(number[u]);
-                    }
+                } else if (atoms.len() < 2 || u != atoms[atoms.len() - 2]) && number[u] < number[i]
+                {
+                    edges.push(w);
+                    low[i] = low[i].min(number[u]);
                 }
                 continue;
             }

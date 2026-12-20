@@ -81,10 +81,7 @@ struct Component {
 
 /// The known-parities step of C on the state before it (`PAR before`), compared with `PAR set` and `PAR marked`.
 fn known_check(c: &Component) -> String {
-    use inchi_core::stereo::known::{
-        mark_known_equal_centre_parities, remove_known_non_stereo_centres, set_known_bond_parities,
-        set_known_centre_parities, Known,
-    };
+    use inchi_core::stereo::known::Known;
     let n = c.atoms.len();
     if c.ranks.len() != n {
         return "no ranks".to_string();
@@ -210,16 +207,8 @@ fn paths_check(c: &Component) -> Vec<&'static str> {
     out
 }
 
-fn neighbor_ranks(c: &Component, i: usize, symm: &[u16]) -> Vec<u16> {
-    c.atoms[i]
-        .neighbor
-        .iter()
-        .map(|&u| symm[u as usize])
-        .collect()
-}
-
 thread_local! {
-    static PRE_STATE: std::cell::RefCell<BTreeMap<String, u64>> = std::cell::RefCell::new(BTreeMap::new());
+    static PRE_STATE: std::cell::RefCell<BTreeMap<String, u64>> = const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
 /// The known and calculated passes at C's final numbering, from Rust's own geometry: do they find C's removals?

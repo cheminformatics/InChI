@@ -16,3 +16,6 @@ trace = []
 [[bin]]
 name = "inchi-simple"
 path = "src/bin/inchi_simple.rs"
+
+[lints]
+workspace = true

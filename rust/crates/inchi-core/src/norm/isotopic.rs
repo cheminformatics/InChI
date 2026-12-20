@@ -25,7 +25,7 @@ fn chalcogen(el: u8) -> bool {
 
 /// the subtype bits an atom gets from being in a mobile-H group
 fn group_bits(groups: &[TGroup], id: u16) -> Option<u8> {
-    let g = groups.iter().find(|g| g.id as u16 == id)?;
+    let g = groups.iter().find(|g| g.id == id)?;
     let mut bits = ACCEPTOR;
     if g.mobile > g.negative {
         bits |= DONOR_H;
@@ -64,7 +64,7 @@ pub(super) fn salt_oxygen(atoms: &[Atom], i: usize, groups: &[TGroup]) -> Option
         return None;
     }
     if a.endpoint != 0 {
-        return group_bits(groups, a.endpoint as u16);
+        return group_bits(groups, a.endpoint);
     }
     let mut bits = 0;
     if a.charge == -1 {
@@ -107,7 +107,7 @@ pub(super) fn salt_endpoint(
         return None;
     }
     if a.endpoint != 0 {
-        return group_bits(groups, a.endpoint as u16);
+        return group_bits(groups, a.endpoint);
     }
     let mut bits = 0;
     if info.acceptor {
@@ -191,7 +191,7 @@ pub(super) fn mark_isotopic_h_points(atoms: &mut [Atom], groups: &[TGroup]) {
         let has_h = if a.endpoint != 0 {
             groups
                 .iter()
-                .find(|g| g.id as u16 == a.endpoint as u16)
+                .find(|g| g.id == a.endpoint)
                 .is_some_and(|g| g.mobile != g.negative)
         } else {
             a.num_h != 0

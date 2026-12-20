@@ -611,8 +611,7 @@ pub fn read_bonds(
 
 /// `MolfileV3000ReadSGroup` (polymers are not interpreted): 0, or the C return value.
 fn read_sgroup(src: &mut LineSource<'_>, err: i32) -> i32 {
-    loop {
-        let Some(line) = src.v3000_line() else { break };
+    while let Some(line) = src.v3000_line() {
         if line == b"END SGROUP" {
             return 0;
         }

@@ -8,3 +8,6 @@ description = "InChIKey generation (SHA-256 + base-26), port of ikey_dll.c / ike
 [[bin]]
 name = "inchikey"
 path = "src/main.rs"
+
+[lints]
+workspace = true

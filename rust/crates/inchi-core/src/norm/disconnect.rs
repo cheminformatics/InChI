@@ -121,7 +121,7 @@ fn disconnect_ammonium(
         let n = n as usize;
         if atoms[n].el_number == H
             && atoms[n].iso_atw_diff as usize == isotope
-            && best.map_or(true, |(_, h)| distance(h) > distance(n))
+            && best.is_none_or(|(_, h)| distance(h) > distance(n))
         {
             best = Some((j, n));
         }

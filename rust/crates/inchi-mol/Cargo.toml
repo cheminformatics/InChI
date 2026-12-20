@@ -15,3 +15,6 @@ path = "src/bin/dump_mol.rs"
 [[bin]]
 name = "dump_atoms"
 path = "src/bin/dump_atoms.rs"
+
+[lints]
+workspace = true

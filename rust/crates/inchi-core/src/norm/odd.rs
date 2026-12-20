@@ -213,11 +213,9 @@ pub fn fix_odd_things(atoms: &mut [Atom]) {
             (a.neighbor[0] as usize, 0)
         } else {
             let (num_h, ok) = h_neighbors(i1);
-            let double = (0..a.neighbor.len())
-                .filter(|&k| {
-                    atoms[a.neighbor[k] as usize].el_number != H && a.bond_type[k] == DOUBLE
-                })
-                .last();
+            let double = (0..a.neighbor.len()).rfind(|&k| {
+                atoms[a.neighbor[k] as usize].el_number != H && a.bond_type[k] == DOUBLE
+            });
             match double {
                 Some(k) if ok && num_h + 1 == a.neighbor.len() => (a.neighbor[k] as usize, k),
                 _ => continue,

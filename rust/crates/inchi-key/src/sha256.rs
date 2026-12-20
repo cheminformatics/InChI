@@ -17,7 +17,7 @@ const H0: [u32; 8] = [
 
 fn compress(state: &mut [u32; 8], block: &[u8]) {
     let mut w = [0u32; 64];
-    for (i, c) in block.chunks_exact(4).enumerate() {
+    for (i, c) in block.as_chunks::<4>().0.iter().enumerate() {
         w[i] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
     }
     for i in 16..64 {
@@ -57,22 +57,21 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
 /// SHA-256 digest of `input`.
 pub fn sha256(input: &[u8]) -> [u8; 32] {
     let mut state = H0;
-    let mut chunks = input.chunks_exact(64);
-    for block in &mut chunks {
+    let (blocks, rem) = input.as_chunks::<64>();
+    for block in blocks {
         compress(&mut state, block);
     }
-    let rem = chunks.remainder();
     let mut tail = [0u8; 128];
     tail[..rem.len()].copy_from_slice(rem);
     tail[rem.len()] = 0x80;
     let total = if rem.len() < 56 { 64 } else { 128 };
     let bits = (input.len() as u64).wrapping_mul(8);
     tail[total - 8..total].copy_from_slice(&bits.to_be_bytes());
-    for block in tail[..total].chunks_exact(64) {
+    for block in tail[..total].as_chunks::<64>().0 {
         compress(&mut state, block);
     }
     let mut out = [0u8; 32];
-    for (o, s) in out.chunks_exact_mut(4).zip(state) {
+    for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
         o.copy_from_slice(&s.to_be_bytes());
     }
     out

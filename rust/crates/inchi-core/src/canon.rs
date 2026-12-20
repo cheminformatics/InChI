@@ -57,7 +57,7 @@ fn ct_tokens(
 }
 
 /// Equitable refinement: repeat "split every tied cell by the sorted list of neighbour ranks".
-fn refine(adj: &[Vec<usize>], rank: &mut Vec<u16>, order: &mut Vec<usize>) {
+fn refine(adj: &[Vec<usize>], rank: &mut Vec<u16>, order: &mut [usize]) {
     let n = rank.len();
     loop {
         let mut new_rank = rank.clone();

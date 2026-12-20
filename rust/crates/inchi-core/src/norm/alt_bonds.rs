@@ -37,7 +37,7 @@ pub fn adjust_flow(bns: &mut Bns, atoms: &mut [Atom]) -> bool {
         .collect();
     augment(bns, atoms);
     atoms.iter().zip(&surplus).all(|(a, before)| {
-        before.map_or(true, |before| {
+        before.is_none_or(|before| {
             let (valence, _, wrong) = bonds_valence(a);
             !wrong
                 && before - (a.chem_bonds_valence as i32 - valence + (a.radical == 2) as i32) == 1

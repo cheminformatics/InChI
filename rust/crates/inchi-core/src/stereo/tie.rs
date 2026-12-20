@@ -53,6 +53,8 @@ pub struct Tie {
 }
 
 /// Outcome of C: `Ok(Some)` for a positive return, `Ok(None)` for 0 (not equivalent), `Err` for a negative return.
+// C's negative return carries nothing but the fact of failure.
+#[allow(clippy::result_unit_err)]
 pub fn break_neighbors_tie(
     neighbor: &[Vec<u16>],
     symm: &[u16],

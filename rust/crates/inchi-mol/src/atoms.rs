@@ -91,7 +91,7 @@ pub struct InpAtoms {
 pub fn is_el_a_metal(n: u8) -> bool {
     ELEMENTS
         .get(n as usize + 1)
-        .map_or(false, |e| e.el_type & (METAL | METAL2) != 0)
+        .is_some_and(|e| e.el_type & (METAL | METAL2) != 0)
 }
 
 /// `get_periodic_table_number` (elname is raw bytes). Returns `ERR_ELEM` if unknown.
@@ -289,6 +289,8 @@ fn get_num_h(
                 break;
             }
         }
+        // separate valence rules that happen to give the same value, kept apart as in C
+        #[allow(clippy::if_same_then_else)]
         if el_number == internal("N") && charge == 0 && radical == 0 && val == 5 {
             val = 3;
         } else if el_number == internal("S")
@@ -352,7 +354,7 @@ fn make_inp_atoms(mol: &Molecule, do_not_add_h: bool) -> Option<Made> {
         a.charge = src.charge;
         a.radical = src.radical;
         let d = src.mass_difference;
-        a.iso_atw_diff = if d == ZERO_ATW_DIFF as i8 {
+        a.iso_atw_diff = if d == ZERO_ATW_DIFF {
             1
         } else if d > 0 {
             d.wrapping_add(1)
