@@ -1,12 +1,11 @@
-//! The string from the ported preparation and normaliser (`norm`), for measurement: no stereo layers are written
-//! and isotopic structures are refused. Not the path `inchi_with` takes.
+//! The InChI string of a structure: preparation and normaliser (`norm`), canonical numbering, stereo and layers.
 
 use crate::stereo::geom::{geometry, RemovedH};
 use super::{canon, layers, norm, renumber, write_inchi, Component, Unsupported, ORDER_CHECKS};
 use inchi_mol::InpAtom;
 use std::collections::BTreeMap;
 
-/// Like [`super::inchi_with`], but through the ported normaliser and without stereo.
+/// The string, refused if it changes when the atoms are renumbered.
 pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
     let result = once(atoms)?;
     for seed in 0..ORDER_CHECKS {
@@ -17,8 +16,8 @@ pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
     Ok(result)
 }
 
-/// For structures the hand-written rules decline: the normaliser's string.
-pub(super) fn fallback(atoms: &[InpAtom]) -> Result<String, Option<Unsupported>> {
+/// [`inchi_norm`] behind the checks of what the reader allows and C does not; `Err(None)`: such an input.
+pub(super) fn from_atoms(atoms: &[InpAtom]) -> Result<String, Option<Unsupported>> {
     // the released C refuses atoms with more than 20 bonds (the reader here allows 50)
     if atoms.iter().any(|a| a.valence > 20) {
         return Err(None);

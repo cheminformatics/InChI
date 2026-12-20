@@ -111,9 +111,6 @@ enum Pass {
     Ct,
     /// restrict to leaves whose CT equals the target, minimise the H layer
     H,
-    /// tautomeric graph (atoms + t-group vertices): atom CT must equal the target;
-    /// minimise (t-group CT part, H layer)
-    T,
 }
 
 struct Search<'a> {
@@ -128,7 +125,6 @@ struct Search<'a> {
     path: Vec<usize>,
     nodes: u64,
     limit: u64,
-    natoms: usize,
 }
 
 /// Compare a node's level keys with the best leaf's over their common depth.
@@ -188,13 +184,6 @@ impl Search<'_> {
                     return Ok(());
                 }
             }
-            Pass::T => {
-                let (t, ts) = self.target.as_ref().unwrap();
-                let q = ts[p.min(self.natoms)];
-                if ct[..q] != t[..q] {
-                    return Ok(());
-                }
-            }
         }
         if p == n {
             let mut hs: Vec<u16> = order.iter().map(|&a| self.numh[a]).collect();
@@ -203,7 +192,6 @@ impl Search<'_> {
             }
             // automorphisms from leaves equal to the first or to the best leaf
             let same = |c: &[u16], h: &[u16], pass: Pass, ct: &[u16], hs: &[u16]| c == ct && (pass == Pass::Ct || h == hs);
-            let tstart = self.target.as_ref().map_or(0, |t| t.1[self.natoms]);
             if let Some((fct, fhs, ford)) = self.first.clone() {
                 if same(&fct, &fhs, self.pass, &ct, &hs) {
                     self.add_gen(&ford, &order);
@@ -221,7 +209,6 @@ impl Search<'_> {
                 (None, _) => true,
                 (Some(b), Pass::Ct) => cmp_levels(&ct, &ends, &b.ct, &b.ends) == Ordering::Greater,
                 (Some(b), Pass::H) => hs < b.hs,
-                (Some(b), Pass::T) => (&ct[tstart..], &hs) < (&b.ct[tstart..], &b.hs),
             };
             if better {
                 self.best = Some(Best { ct, starts, ends, hs, rank, order });
@@ -482,10 +469,6 @@ pub fn canonicalize(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16]) -> Resul
     canonicalize_ex(adj, inv, numh).map(|x| x.0)
 }
 
-pub fn canonicalize_iso(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi: &[u16]) -> Result<Canon, TooComplex> {
-    canonicalize_exi(adj, inv, numh, numi).map(|x| x.0)
-}
-
 /// Like [`canonicalize`], also returning the partition (rank, order) the final search started from.
 pub fn canonicalize_ex(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16]) -> Result<(Canon, Vec<u16>, Vec<usize>), TooComplex> {
     canonicalize_exi(adj, inv, numh, &[])
@@ -509,7 +492,7 @@ pub fn canonicalize_exi(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi
         i = s;
     }
     refine(adj, &mut rank, &mut order);
-    let new = |pass, target| Search { adj, numh, numi, pass, target, best: None, first: None, gens: Vec::new(), path: Vec::new(), nodes: 0, limit: 400_000, natoms: n };
+    let new = |pass, target| Search { adj, numh, numi, pass, target, best: None, first: None, gens: Vec::new(), path: Vec::new(), nodes: 0, limit: 400_000 };
 
     let mut s1 = new(Pass::Ct, None);
     s1.run(rank.clone(), order.clone(), Vec::new())?;
@@ -568,91 +551,4 @@ pub fn canonicalize_exi(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi
         b2
     };
     Ok((Canon { canon_rank: b.rank, order: b.order, ct: b.ct, symm, bare_symm: Vec::new() }, start_rank, start_order))
-}
-
-/// Canonical numbering of a tautomeric structure: `groups[g] = (endpoints, mobile H)`.
-/// `numh` holds the fixed H layer of the atoms (endpoint atoms: `EMPTY_H_NUMBER`).
-/// Returns the atom numbering and the group order (indices into `groups`, canonical order).
-///
-/// Mirrors the tautomeric branch of `GetBaseCanonRanking`: first the bare graph is canonicalised
-/// (the atom CT of the result is fixed), then the graph with one extra vertex per group (joined to
-/// its endpoints, ranked after all atoms) is searched, keeping only leaves with that atom CT.
-pub fn canonicalize_taut(
-    adj: &[Vec<usize>],
-    inv: &[Vec<u32>],
-    numh: &[u16],
-    groups: &[(Vec<usize>, u16)],
-) -> Result<(Canon, Vec<usize>), TooComplex> {
-    let n = adj.len();
-    let k = groups.len();
-    let empty = vec![EMPTY_H_NUMBER; n];
-    let (c0, srank, sorder) = canonicalize_ex(adj, inv, &empty)?;
-    // atom row starts of the bare CT
-    let mut starts = Vec::with_capacity(n + 1);
-    let mut pos = 0;
-    for r in 1..=n {
-        starts.push(pos);
-        pos += 1;
-        while pos < c0.ct.len() && (c0.ct[pos] as usize) < r + 1 {
-            pos += 1;
-        }
-    }
-    starts.push(c0.ct.len());
-
-    // start partition: the one the bare search started from (so the bare CT stays reachable)
-    let order = sorder;
-    let mut rank = srank;
-    rank.resize(n + k, 0);
-    let mut gorder: Vec<usize> = (0..k).collect();
-    gorder.sort_by(|&a, &b| (groups[a].0.len(), a).cmp(&(groups[b].0.len(), b)));
-    let mut e = k;
-    while e > 0 {
-        let mut s = e - 1;
-        let key = |g: usize| groups[g].0.len();
-        while s > 0 && key(gorder[s - 1]) == key(gorder[e - 1]) {
-            s -= 1;
-        }
-        for &g in &gorder[s..e] {
-            rank[n + g] = (n + e) as u16;
-        }
-        e = s;
-    }
-    let mut adj2: Vec<Vec<usize>> = adj.to_vec();
-    adj2.resize(n + k, Vec::new());
-    for (g, (eps, _)) in groups.iter().enumerate() {
-        for &ep in eps {
-            adj2[n + g].push(ep);
-            adj2[ep].push(n + g);
-        }
-    }
-    let mut order2: Vec<usize> = order.clone();
-    order2.extend(gorder.iter().map(|&g| n + g));
-    // keep atoms refined against the bare graph's ordering of cells, then refine the whole graph
-    refine(&adj2, &mut rank, &mut order2);
-    let mut numh2: Vec<u16> = numh.to_vec();
-    numh2.extend(groups.iter().map(|g| g.1));
-    let mut s = Search {
-        adj: &adj2,
-        numh: &numh2,
-        numi: &[],
-        pass: Pass::T,
-        target: Some((c0.ct.clone(), starts)),
-        best: None,
-        first: None,
-        gens: Vec::new(),
-        path: Vec::new(),
-        nodes: 0,
-        limit: 400_000,
-        natoms: n,
-    };
-    s.run(rank, order2, Vec::new())?;
-    let b = s.best.ok_or(TooComplex)?;
-    // atoms equivalent in the bare skeleton but with different fixed H: C orders them by NumH before the t-group part,
-    // the group-refined search here orders them by the group connections (not ported): refuse
-    let refuse = { let mut pos: Vec<usize> = (0..n).collect(); pos.sort_by_key(|&u| b.rank[u]); pos.iter().find(|&&u| (0..n).any(|v| c0.symm[v] == c0.symm[u] && numh[v] != numh[u]) || (0..n).any(|v| c0.symm[v] == c0.symm[u] && numh[v] < numh[u])).map_or(false, |&u| (0..n).any(|v| c0.symm[v] == c0.symm[u] && numh[v] < numh[u])) };
-    if refuse {
-        return Err(TooComplex);
-    }
-    let gord: Vec<usize> = b.order[n..].iter().map(|&v| v - n).collect();
-    Ok((Canon { canon_rank: b.rank, order: b.order, ct: b.ct, symm: Vec::new(), bare_symm: c0.symm.clone() }, gord))
 }

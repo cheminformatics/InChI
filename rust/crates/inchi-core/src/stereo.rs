@@ -1,20 +1,5 @@
 //! Tetrahedral stereo parities from 2D/3D coordinates and wedge bonds.
 
-/// Sign of the signed volume of four neighbour positions given in canonical-number order
-/// (lowest first): `+1`, `-1`, or `0` when degenerate.
-pub fn volume_sign(p: [[f64; 3]; 4]) -> i32 {
-    let d = |a: usize| [p[a][0] - p[3][0], p[a][1] - p[3][1], p[a][2] - p[3][2]];
-    let (a, b, c) = (d(0), d(1), d(2));
-    let det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
-    if det > 1e-6 {
-        1
-    } else if det < -1e-6 {
-        -1
-    } else {
-        0
-    }
-}
-
 // ---- port of C's 2D/3D tetrahedral parity validity (ichister.c set_stereo_atom_parity, Get2DTetrahedralAmbiguity,
 // ---- triple_prod_and_min_abs_sine2). Only the "is the parity defined" decision is reproduced.
 type V3 = [f64; 3];
@@ -201,22 +186,6 @@ fn tetra_2d_ambiguity(c: &[V3; 4], n: usize, min_angle: f64) -> i32 {
         }
     } else { return -1; }
     ret
-}
-
-/// Does C give the centre a defined parity? `nb` are the neighbour vectors as C builds them (x, y, z = +-|xy| for wedges,
-/// raw, explicit H first); `has_h`: an implicit H is added as the fourth neighbour.
-pub fn c_parity_defined(nb: &[[f64; 3]], has_h: bool, flat: bool) -> bool {
-    let j1 = nb.len();
-    if j1 != 3 && j1 != 4 { return true; }
-    // flat (2D) centre: z-bearing neighbours are wedges; otherwise every neighbour is a 3D vector
-    let num_z = if flat { nb.iter().filter(|v| v[2] != 0.0).count() } else { nb.len() };
-    if j1 == 3 && !has_h {
-        // three neighbours and nothing added: only the lengths are looked at
-        let z = nb.iter().map(|&v| len3(v));
-        let (min, max) = z.fold((f64::MAX, 0.0f64), |(a, b), z| (a.min(z), b.max(z)));
-        return min >= 0.000001 && min / max >= 0.03;
-    }
-    c_parity(nb, has_h, num_z, flat && num_z > 0).is_some()
 }
 
 /// The parity of a tetrahedral centre with four neighbours, or three with the fourth (`add`: an implicit H or a

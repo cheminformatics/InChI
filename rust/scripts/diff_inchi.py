@@ -20,7 +20,7 @@ import atexit, shutil
 tmp = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)
 sub = os.path.join(tmp, 'sub.sdf'); open(sub, 'wb').write(b''.join(recs))
-rust = subprocess.run([r_exe, sub] + (['--ignore-stereo'] if os.environ.get('IGNORE_STEREO') else []), capture_output=True, text=True, errors='replace').stdout.splitlines()
+rust = subprocess.run([r_exe, sub], capture_output=True, text=True, errors='replace').stdout.splitlines()
 rust = rust[:len(recs)]
 
 def run_c(i):
