@@ -27,8 +27,6 @@ pub struct Stereo {
     pub dropped: Vec<(bool, usize)>,
     /// the removals of the ported chain (`stereo::chain`), in the form of `dropped`; set by `canonical_stereo_of`
     pub chain: Result<Vec<(bool, usize)>, &'static str>,
-    /// experiment: the distinct chain results over all numberings (`CHAIN_ALL`)
-    pub chain_all: Vec<Vec<(bool, usize)>>,
 }
 
 const CALCULATE: u8 = 6;
@@ -371,5 +369,5 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
             Element::Bond(a, _) => (true, class.iter().filter(|&&x| x == class[a]).count()),
         })
         .collect();
-    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful, dropped, chain: Err("not computed"), chain_all: Vec::new() }
+    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful, dropped, chain: Err("not computed") }
 }

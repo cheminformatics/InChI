@@ -464,10 +464,6 @@ fn main() {
                         Ok(_) if ch == theirs_all => "same".to_string(),
                         Ok(_) => "differs".to_string(),
                     };
-                    if !s.chain_all.is_empty() {
-                        let k = format!("all numberings: {} distinct results, C's among them: {}, at first numbering {}", s.chain_all.len().min(3), s.chain_all.contains(&theirs_all), ck);
-                        *removal_classes.entry(k).or_default() += 1;
-                    }
                     if ck == "differs" && std::env::var_os("LIVE_DEBUG").is_some() {
                         println!("LIVE chain {ch:?} C {theirs:?} flip {ours:?} sym {:?} Cranks {:?}", c.sym, c.runs.last().map(|r| r.ranks.clone()));
                     }

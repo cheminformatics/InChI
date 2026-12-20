@@ -9,6 +9,10 @@ description = "InChI generation pipeline (canonical numbering and layer strings)
 inchi-data = { path = "../inchi-data" }
 inchi-mol = { path = "../inchi-mol" }
 
+[features]
+# print on stderr why a structure is declined
+trace = []
+
 [[bin]]
 name = "inchi-simple"
 path = "src/bin/inchi_simple.rs"

@@ -27,10 +27,8 @@ pub(super) fn from_atoms(atoms: &[InpAtom]) -> Result<String, Option<Unsupported
         return Err(None);
     }
     let r = inchi_norm(atoms);
-    if std::env::var_os("NORM_WHY").is_some() {
-        if let Err(e) = &r {
-            eprintln!("NORMWHY {e:?}");
-        }
+    if let Err(e) = &r {
+        why!("NORMWHY {e:?}");
     }
     r.map_err(Some)
 }
@@ -71,6 +69,9 @@ pub fn canonical_stereo_of_iso(atoms: &[norm::Atom], info: &norm::NormInfo, geom
     canonical_stereo_with(atoms, info, geometry, true)
 }
 
+/// Most equivalent numberings tried for the stereo layers before the structure is declined.
+const MAX_NUMBERINGS: usize = 200_000;
+
 fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry, with_iso: bool) -> Result<crate::canon_stereo::Stereo, Unsupported> {
     let iso_geometry = if with_iso { Some(geometry.isotopic()) } else { None };
     let geometry = iso_geometry.as_ref().unwrap_or(geometry);
@@ -88,34 +89,27 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             class[l.atom_at[r]] = l.symmetry[r];
         }
         // the ported removal chain at the first numbering, with C's convention for the symmetry ranks
-        let (removed, chain) = if std::env::var_os("NO_CHAIN").is_none() {
-            let canon = &identity;
-            let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
-            match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
-                Ok(r) => {
-                    let v = r.removed.clone();
-                    let sizes = v
-                        .iter()
-                        .map(|&(bond, number)| {
-                            let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
-                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
-                        })
-                        .collect();
-                    (Some(r), Ok(sizes))
-                }
-                Err(e) => (None, Err(e)),
+        let canon = &identity;
+        let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
+        let (removed, chain) = match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
+            Ok(r) => {
+                let v = r.removed.clone();
+                let sizes = v
+                    .iter()
+                    .map(|&(bond, number)| {
+                        let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
+                        (bond, class.iter().filter(|&&x| x == class[atom]).count())
+                    })
+                    .collect();
+                (Some(r), Ok(sizes))
             }
-        } else {
-            (None, Err("tautomeric"))
+            Err(e) => (None, Err(e)),
         };
         // every numbering equivalent to the chosen one, as numbers per atom. Only the numbers of the atoms the stereo
         // code reads (the stereo atoms and their neighbourhood) matter, so numberings are enumerated as the orbit of
         // the tuple of positions of those atoms under the stabiliser generators: the same set of distinct rank vectors
-        // on those atoms, without the permutations of far-away equivalent atoms (`FULL_GROUP=1`: all of the group).
-        let full = std::env::var_os("FULL_GROUP").is_some();
-        let relevant: Vec<usize> = if full {
-            (0..m).collect()
-        } else {
+        // on those atoms, without the permutations of far-away equivalent atoms.
+        let relevant: Vec<usize> = {
             let mut near = vec![false; m];
             for i in 0..m {
                 // the elements left after C's removal passes (those only are listed); without the chain, the drawn ones
@@ -130,7 +124,7 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             }
             // `canon_stereo` reads the numbers of the element atoms and of their neighbours; a cumulene's middle atom lies
             // chain/2 bonds along the bond
-            let reach = if std::env::var_os("REACH3").is_some() { 3 } else { 1 + geometry.bonds.iter().flatten().map(|b| (b.parity / 8) as usize / 2).max().unwrap_or(0) };
+            let reach = 1 + geometry.bonds.iter().flatten().map(|b| (b.parity / 8) as usize / 2).max().unwrap_or(0);
             for _ in 0..reach {
                 let prev = near.clone();
                 for i in 0..m {
@@ -151,7 +145,7 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             for g in &l.stabilizer {
                 let next: Vec<usize> = tuples[i].iter().map(|&p| g[p]).collect();
                 if !seen.contains(&next) {
-                    if tuples.len() >= std::env::var("GROUP_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000usize) {
+                    if tuples.len() >= MAX_NUMBERINGS {
                         return Err(Unsupported::TooSymmetric);
                     }
                     seen.insert(next.clone());
@@ -173,24 +167,6 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             .collect();
         let mut s = crate::canon_stereo::canonical_stereo(atoms, geometry, &class, &numberings, removed.as_ref());
         s.chain = chain;
-        if info.groups.is_empty() && std::env::var_os("CHAIN_ALL").is_some() {
-            for canon in numberings.iter().take(200) {
-                let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
-                if let Ok(r) = crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
-                    let mut v: Vec<(bool, usize)> = r.removed
-                        .into_iter()
-                        .map(|(bond, number)| {
-                            let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
-                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
-                        })
-                        .collect();
-                    v.sort();
-                    if !s.chain_all.contains(&v) {
-                        s.chain_all.push(v);
-                    }
-                }
-            }
-        }
         Ok(s)
     });
     checked.unwrap_or(Err(Unsupported::Stereo))
@@ -199,9 +175,6 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
 fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
-    }
-    if std::env::var_os("NO_NORM_ISO").is_some() && atoms_in.iter().any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]) {
-        return iso_err(line!());
     }
     // the port may still hit a state it does not know: decline then
     std::panic::catch_unwind(|| normalised(atoms_in)).unwrap_or(Err(Unsupported::Tautomer))
@@ -221,11 +194,9 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         let h0: Vec<i8> = atoms.iter().map(|a| a.num_h).collect();
         let info = norm::normalize(&mut atoms, any_iso);
         // an atom that lost or gained a proton keeps no folded explicit H for the stereo (C's list has none for it)
-        if std::env::var_os("KEEP_REMOVED_H").is_none() {
-            for (a, &h) in atoms.iter_mut().zip(&h0) {
-                if a.num_h != h {
-                    a.removed_h.clear();
-                }
+        for (a, &h) in atoms.iter_mut().zip(&h0) {
+            if a.num_h != h {
+                a.removed_h.clear();
             }
         }
         if info.aromatic_error {
@@ -243,10 +214,6 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         let mut c = component(&atoms, &info)?.0;
         let het = het_iso_totals(&atoms);
         if het != (0, 0) {
-            // not ported: with mobile groups, and together with stereo
-            if (!info.groups.is_empty() && std::env::var_os("HET_GROUPS_OFF").is_some()) || (component_has_stereo(&atoms) && std::env::var_os("HET_STEREO_OFF").is_some()) {
-                return iso_err(line!());
-            }
             het_tot.0 += het.0;
             het_tot.1 += het.1;
         }
@@ -273,9 +240,7 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
     removed.sort_by_key(|h| (h.host, h.isotope));
     let drawn = geometry(atoms, &xyz, &removed);
     let any = |p: &[u8], b: &[Vec<crate::stereo::geom::Bond>]| p.iter().any(|&x| x != 0) || b.iter().any(|l| !l.is_empty());
-    if std::env::var_os("STEREO_WHY").is_some() {
-        eprintln!("WHY geometry parity {:?} bonds {:?} iso_parity {:?} iso_bonds {:?}", drawn.parity, drawn.bonds, drawn.iso_parity, drawn.iso_bonds);
-    }
+    why!("WHY geometry parity {:?} bonds {:?} iso_parity {:?} iso_bonds {:?}", drawn.parity, drawn.bonds, drawn.iso_parity, drawn.iso_bonds);
     // C's isotopic layer computes a bond parity from a poor dot product (the main layer says undefined): not understood yet
     if !c.iso.is_empty() && drawn.iso_bonds.iter().flatten().any(|b| b.parity & 7 == 6 && b.z_prod.unsigned_abs() < 50) {
         return iso_err(line!());
@@ -301,24 +266,20 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         (Vec::new(), Vec::new(), false, false)
     };
     let _ = doubtful_main;
-    if !c.iso.is_empty() && iso_any && std::env::var_os("NO_ISO_STEREO").is_none() {
+    if !c.iso.is_empty() && iso_any {
         let si = canonical_stereo_of_iso(atoms, info, &drawn)?;
-        if std::env::var_os("STEREO_WHY").is_some() {
-            eprintln!("WHY iso stereo listed {:?} chain {:?}", si.listed, si.chain);
-        }
+        why!("WHY iso stereo listed {:?} chain {:?}", si.listed, si.chain);
         // a stereo bond the symmetry pass drops: C keeps some of those in the isotopic layer (ring bonds, probes)
-        if si.chain.is_err() || (!bond_drops(&si).is_empty() && bond_drops(&si) != main_drops && std::env::var_os("ISO_DROPS_STRICT").is_none()) || (std::env::var_os("ISO_DROPS_STRICT").is_some() && bond_drops(&si).len() > 0) {
+        if si.chain.is_err() || (!bond_drops(&si).is_empty() && bond_drops(&si) != main_drops) {
             return iso_err(line!());
         }
         let (ib, it, im) = finish_stereo(&si)?;
         let first_plus = |t: &[(u16, i8)]| t.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
         let (inv_main, inv_iso) = (first_plus(&stereo), first_plus(&it));
         let same = ib == bstereo && it == stereo && (stereo.is_empty() || inv_main == inv_iso);
-        if std::env::var_os("STEREO_WHY").is_some() {
-            eprintln!("WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?}", si.inverted_is_lower, si.other);
-        }
+        why!("WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?}", si.inverted_is_lower, si.other);
         // meso layers: only the case where the isotopes change nothing (same tables, meso in both) is written
-        if (im || meso) && !(same && im == meso && std::env::var_os("ISO_MESO_STRICT").is_none()) {
+        if (im || meso) && !(same && im == meso) {
             return iso_err(line!());
         }
         if !same {
@@ -341,16 +302,12 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
 fn finish_stereo(s: &crate::canon_stereo::Stereo) -> Result<(Vec<(u16, u16, i8)>, Vec<(u16, i8)>, bool), Unsupported> {
     // where symmetry leaves an undefined parity, or drops only part of a set of equivalent elements, the result has
     // differed from C's on the replayed components
-    if std::env::var_os("STEREO_WHY").is_some() {
-        eprintln!("WHY stereo doubtful {} dropped {:?} listed {:?}", s.doubtful, s.dropped, s.listed);
-    }
+    why!("WHY stereo doubtful {} dropped {:?} listed {:?}", s.doubtful, s.dropped, s.listed);
     // C stops with a canonicalisation error on some structures where bonds are dropped and other elements stay
     // (ext 2188); which ones is not known
     // (a dropped element with no equivalent atom is no symmetry decision: the wedge probes found C keeping one)
-    if s.doubtful & 9 != 0 || (s.doubtful & 4 != 0 && s.dropped.iter().any(|d| (d.0 && (d.1 >= 2 || std::env::var_os("BOND1_STRICT").is_some())) || d.1 < 2 && !d.0)) {
-        if std::env::var_os("STEREO_WHY").is_some() {
-            eprintln!("WHY doubtful {}", s.doubtful);
-        }
+    if s.doubtful & 9 != 0 || (s.doubtful & 4 != 0 && s.dropped.iter().any(|d| (d.0 && d.1 >= 2) || d.1 < 2 && !d.0)) {
+        why!("WHY doubtful {}", s.doubtful);
         return Err(Unsupported::Stereo);
     }
     let mut meso = false;
@@ -358,16 +315,13 @@ fn finish_stereo(s: &crate::canon_stereo::Stereo) -> Result<(Vec<(u16, u16, i8)>
     let bstereo: Vec<(u16, u16, i8)> = s.listed.bonds.iter().map(|&(a, b, p)| (a, b, symbol(p))).collect();
     let mut centres: Vec<(u16, i8)> = s.listed.centres.iter().map(|&(n, p)| (n, symbol(p))).collect();
     if !centres.is_empty() {
-        let flip = |p: u8| if p == 1 || p == 2 { 3 - p } else { p };
         if s.inverted_is_lower == 0 {
             meso = true;
         } else {
             // `write_inchi` inverts when the first defined parity is `+`: hand it only what that rule restores
-            let mirrored = s.other.bonds == s.listed.bonds && (std::env::var_os("MIRRORED_STRICT").is_none() || s.listed.centres.iter().map(|&(n, p)| (n, flip(p))).eq(s.other.centres.iter().copied()));
+            let mirrored = s.other.bonds == s.listed.bonds;
             if !mirrored || centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2) {
-                if std::env::var_os("STEREO_WHY").is_some() {
-                    eprintln!("WHY mirrored {mirrored} other {:?} inv {} first_plus {}", s.other, s.inverted_is_lower, centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2));
-                }
+                why!("WHY mirrored {mirrored} other {:?} inv {} first_plus {}", s.other, s.inverted_is_lower, centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2));
                 return Err(Unsupported::Stereo);
             }
             if s.inverted_is_lower < 0 {
@@ -445,10 +399,6 @@ fn labelling_with(atoms: &[norm::Atom], info: &norm::NormInfo, with_iso: bool) -
     Ok((lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)?, cadj))
 }
 
-fn empty_labelling() -> Labelling {
-    Labelling { rank: Vec::new(), order: Vec::new(), h: Vec::new(), tvec: Vec::new(), symmetry: Vec::new(), atom_at: Vec::new(), stabilizer: Vec::new(), iso: Vec::new() }
-}
-
 fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, Vec<u16>), Unsupported> {
     let m = atoms.len();
     let (Labelling { rank, order, h, tvec, symmetry, atom_at, iso: iso_codes, .. }, cadj) = labelling(atoms, info)?;
@@ -466,34 +416,13 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         .collect();
     let iso_any = !iso_list.is_empty();
     if iso_any {
-        // not ported: mobile groups with isotopes, isotope-induced stereo elements, isotopic H on stereo-capable atoms
-        if !info.groups.is_empty() && (std::env::var_os("ISO_NO_GROUPS").is_some() || ((std::env::var_os("ISO_GROUPS_STRICT").is_some() || atoms.iter().any(|a| a.radical != 0 || a.charge.abs() > 1)) && atoms.iter().enumerate().any(|(v, a)| a.num_iso_h != [0; 3] && !het_iso(atoms, v)))) {
+        // not ported: some mobile groups with isotopes, isotopic H on stereo-capable atoms
+        if !info.groups.is_empty() && atoms.iter().any(|a| a.radical != 0 || a.charge.abs() > 1) && atoms.iter().enumerate().any(|(v, a)| a.num_iso_h != [0; 3] && !het_iso(atoms, v)) {
             return iso_err(line!());
         }
-        let plain = labelling_with(atoms, info, false)?.0;
-        let class_of = |l: &Labelling| {
-            let mut c = vec![0u16; m];
-            for r in 0..m {
-                c[l.atom_at[r]] = l.symmetry[r];
-            }
-            c
-        };
-        let (c0, c1) = (class_of(&plain), class_of(&Labelling { atom_at: atom_at.clone(), symmetry: symmetry.clone(), ..empty_labelling() }));
         for v in 0..m {
-            let nb = &cadj[v];
-            for (i, &a) in nb.iter().enumerate() {
-                for &b in &nb[i + 1..] {
-                    if c0[a] == c0[b] && c1[a] != c1[b] && std::env::var_os("ISO_INDUCED_STRICT").is_some() && (nb.len() >= 3 || std::env::var_os("ISO_STRICT").is_some()) {
-                        return iso_err(line!());
-                    }
-                }
-            }
             let (nt, nd) = if het_iso(atoms, v) { (0, 0) } else { (atoms[v].num_iso_h[2] as i32, atoms[v].num_iso_h[1] as i32) };
             if (nt > 0 || nd > 0) && cadj[v].len() >= 3 {
-                return iso_err(line!());
-            }
-            let nh = atoms[v].num_h as i32 - nt - nd;
-            if std::env::var_os("ISO_MIX_STRICT").is_some() && nt + nd > 0 && nh + nt + nd >= 2 && nh <= 1 && nt <= 1 && nd <= 1 && (nh > 0) as i32 + (nt > 0) as i32 + (nd > 0) as i32 >= 2 {
                 return iso_err(line!());
             }
         }
@@ -509,7 +438,6 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         iso: iso_list,
         bstereo: Vec::new(),
         meso: false,
-        pseudo_p: false,
         stereo: Vec::new(),
         ibstereo: Vec::new(),
         istereo: Vec::new(),
@@ -698,20 +626,6 @@ fn lowest_labelling(
 }
 
 fn iso_err<T>(line: u32) -> Result<T, Unsupported> {
-    if std::env::var_os("NORM_WHY").is_some() {
-        eprintln!("ISOWHY line {line}");
-    }
+    why!("ISOWHY line {line}");
     Err(Unsupported::Isotopes)
-}
-
-/// Whether the drawing of a component gives any stereo element (the check `add_stereo` starts with).
-fn component_has_stereo(atoms: &[norm::Atom]) -> bool {
-    let xyz: Vec<[f64; 3]> = atoms.iter().map(|a| a.xyz).collect();
-    let removed: Vec<RemovedH> = atoms
-        .iter()
-        .enumerate()
-        .flat_map(|(i, a)| a.removed_h.iter().take(a.num_h.max(0) as usize).map(move |h| RemovedH { host: i as u16, stereo: h.stereo, isotope: h.isotope, xyz: h.xyz }))
-        .collect();
-    let drawn = geometry(atoms, &xyz, &removed);
-    !(drawn.parity.iter().all(|&p| p == 0) && drawn.bonds.iter().all(|b| b.is_empty()))
 }
