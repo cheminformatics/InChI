@@ -53,10 +53,21 @@ pub struct Tie {
 }
 
 /// Outcome of C: `Ok(Some)` for a positive return, `Ok(None)` for 0 (not equivalent), `Err` for a negative return.
-pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], ia: usize, ib: Option<usize>, n1: usize, n2: usize) -> Result<Option<Tie>, ()> {
+pub fn break_neighbors_tie(
+    neighbor: &[Vec<u16>],
+    symm: &[u16],
+    canon: &[u16],
+    ia: usize,
+    ib: Option<usize>,
+    n1: usize,
+    n2: usize,
+) -> Result<Option<Tie>, ()> {
     // `SortedEquInfoToRanks`: the equivalence classes numbered by the position of their last member
     let equ = symm;
-    let symm: Vec<u16> = symm.iter().map(|&s| symm.iter().filter(|&&x| x <= s).count() as u16).collect();
+    let symm: Vec<u16> = symm
+        .iter()
+        .map(|&s| symm.iter().filter(|&&x| x <= s).count() as u16)
+        .collect();
     let mut r1 = symm.clone();
     // step 2: fix the centre itself (its equivalence rank is the first of its class, the rank the last)
     if r1[ia] != equ[ia] {
@@ -89,7 +100,10 @@ pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], i
     // BREAK_ONE_MORE_SC_TIE: a centre with four neighbours of which three are equivalent
     if ib.is_none() && neighbor[ia].len() == 4 {
         let rank = r1[n2];
-        let num_eq = neighbor[ia].iter().filter(|&&u| r1[u as usize] == rank).count();
+        let num_eq = neighbor[ia]
+            .iter()
+            .filter(|&&u| r1[u as usize] == rank)
+            .count();
         if num_eq == 3 {
             let new = min_new_rank(&r1, rank);
             r1[n2] = new;
@@ -108,12 +122,22 @@ pub fn break_neighbors_tie(neighbor: &[Vec<u16>], symm: &[u16], canon: &[u16], i
         return Err(());
     }
     let sorted = |r: &[u16]| -> Vec<Vec<u16>> {
-        neighbor.iter().map(|l| {
-            let mut l = l.clone();
-            l.sort_by(|&a, &b| (r[b as usize], canon[b as usize]).cmp(&(r[a as usize], canon[a as usize])));
-            l
-        }).collect()
+        neighbor
+            .iter()
+            .map(|l| {
+                let mut l = l.clone();
+                l.sort_by(|&a, &b| {
+                    (r[b as usize], canon[b as usize]).cmp(&(r[a as usize], canon[a as usize]))
+                });
+                l
+            })
+            .collect()
     };
     let (nl1, nl2) = (sorted(&r1), sorted(&r2));
-    Ok(Some(Tie { rank1: r1, rank2: r2, nl1, nl2 }))
+    Ok(Some(Tie {
+        rank1: r1,
+        rank2: r2,
+        nl1,
+        nl2,
+    }))
 }

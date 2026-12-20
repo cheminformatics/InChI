@@ -77,7 +77,11 @@ pub fn ct_string(ct: &[u16], n: usize) -> String {
             if x >= MAX_ATOMS_MARK {
                 (1, 0, 0)
             } else {
-                let d = if cur > dfs[x as usize] { 0 } else { desc[x as usize] };
+                let d = if cur > dfs[x as usize] {
+                    0
+                } else {
+                    desc[x as usize]
+                };
                 (0, d, x)
             }
         };

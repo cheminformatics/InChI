@@ -7,7 +7,9 @@
 //! limits (`MAXVAL`), and `S_CHAR` arithmetic is done with the same 8-bit wrapping.
 
 use crate::v2000::{to_bytes, Molecule};
-use crate::{MAXVAL as MAXVAL_I32, RADICAL_DOUBLET, RADICAL_SINGLET, RADICAL_TRIPLET, ZERO_ATW_DIFF};
+use crate::{
+    MAXVAL as MAXVAL_I32, RADICAL_DOUBLET, RADICAL_SINGLET, RADICAL_TRIPLET, ZERO_ATW_DIFF,
+};
 use inchi_data::{el_number_in_internal_ref_table, ELEMENTS, METAL, METAL2};
 
 const MAXVAL: usize = MAXVAL_I32 as usize;
@@ -87,7 +89,9 @@ pub struct InpAtoms {
 
 /// `is_el_a_metal`: note that C indexes `ElData[n + 1]` for every `n` (also for H).
 pub fn is_el_a_metal(n: u8) -> bool {
-    ELEMENTS.get(n as usize + 1).map_or(false, |e| e.el_type & (METAL | METAL2) != 0)
+    ELEMENTS
+        .get(n as usize + 1)
+        .map_or(false, |e| e.el_type & (METAL | METAL2) != 0)
 }
 
 /// `get_periodic_table_number` (elname is raw bytes). Returns `ERR_ELEM` if unknown.
@@ -95,7 +99,9 @@ fn get_periodic_table_number(elname: &[u8]) -> usize {
     if elname.is_empty() {
         return ERR_ELEM;
     }
-    let Ok(s) = std::str::from_utf8(elname) else { return ERR_ELEM };
+    let Ok(s) = std::str::from_utf8(elname) else {
+        return ERR_ELEM;
+    };
     match el_number_in_internal_ref_table(s) {
         // D and T are in the internal table but not in Mendeleev's: H=1, D->1, T->1, He=2 ...
         Some(i) => std::cmp::max(1, i as i32 - 1) as usize,
@@ -121,12 +127,23 @@ fn get_el_valence(n: i32, charge: i32, val_num: i32) -> i32 {
 }
 
 /// `detect_unusual_el_valence`
-pub fn detect_unusual_el_valence(n: i32, charge: i32, radical: i32, bonds_valence: i32, num_h: i32, num_bonds: i32) -> i32 {
+pub fn detect_unusual_el_valence(
+    n: i32,
+    charge: i32,
+    radical: i32,
+    bonds_valence: i32,
+    num_h: i32,
+    num_bonds: i32,
+) -> i32 {
     if num_bonds == 0 && num_h == 0 {
         return 0;
     }
     if !(MIN_ATOM_CHARGE..=MAX_ATOM_CHARGE).contains(&charge) {
-        return if bonds_valence == num_bonds { 0 } else { bonds_valence };
+        return if bonds_valence == num_bonds {
+            0
+        } else {
+            bonds_valence
+        };
     }
     if get_el_valence(n, charge, 0) == 0 && bonds_valence == num_bonds {
         return 0;
@@ -229,9 +246,16 @@ fn get_num_h(
     if atom_input_valence == 15 {
         return 0;
     }
-    let el = std::str::from_utf8(elname).ok().and_then(el_number_in_internal_ref_table);
-    let Some(el_number) = el else { return inp_num_h };
-    if !(MIN_ATOM_CHARGE..=MAX_ATOM_CHARGE).contains(&charge) || ELEMENTS[el_number].skip_adding_h || do_not_add_h {
+    let el = std::str::from_utf8(elname)
+        .ok()
+        .and_then(el_number_in_internal_ref_table);
+    let Some(el_number) = el else {
+        return inp_num_h;
+    };
+    if !(MIN_ATOM_CHARGE..=MAX_ATOM_CHARGE).contains(&charge)
+        || ELEMENTS[el_number].skip_adding_h
+        || do_not_add_h
+    {
         return inp_num_h;
     }
     let vt = &ELEMENTS[el_number].c_valence[(charge + 2) as usize];
@@ -254,7 +278,11 @@ fn get_num_h(
         let mut i = 0;
         let mut val;
         loop {
-            val = if i < MAX_NUM_VALENCES { vt[i] as i32 } else { 0 };
+            val = if i < MAX_NUM_VALENCES {
+                vt[i] as i32
+            } else {
+                0
+            };
             if val != 0 && val < chem_bonds_valence {
                 i += 1;
             } else {
@@ -263,7 +291,12 @@ fn get_num_h(
         }
         if el_number == internal("N") && charge == 0 && radical == 0 && val == 5 {
             val = 3;
-        } else if el_number == internal("S") && charge == 0 && radical == 0 && val == 4 && chem_bonds_valence == 3 {
+        } else if el_number == internal("S")
+            && charge == 0
+            && radical == 0
+            && val == 4
+            && chem_bonds_valence == 3
+        {
             val = 3;
         } else if has_metal_neighbor && el_number != internal("C") && val > 0 {
             val -= 1;
@@ -356,7 +389,11 @@ fn make_inp_atoms(mol: &Molecule, do_not_add_h: bool) -> Option<Made> {
         }
         a.el_number = n1 as u8;
         if n1 == 0 {
-            return Some(Made { atoms: at, num_bonds: 0, err: -2 });
+            return Some(Made {
+                atoms: at,
+                num_bonds: 0,
+                err: -2,
+            });
         }
         if n1 == 1 && a.iso_atw_diff == 0 {
             match a.elname.first() {
@@ -389,7 +426,10 @@ fn make_inp_atoms(mol: &Molecule, do_not_add_h: bool) -> Option<Made> {
         let p1 = is_in_the_list(&at[a1].neighbor, a2 as u16, v1);
         let p2 = is_in_the_list(&at[a2].neighbor, a1 as u16, v2);
         let (n1, n2);
-        if (p1.is_some() || p2.is_some()) && (p1.is_some() || v1 < MAXVAL) && (p2.is_some() || v2 < MAXVAL) {
+        if (p1.is_some() || p2.is_some())
+            && (p1.is_some() || v1 < MAXVAL)
+            && (p2.is_some() || v2 < MAXVAL)
+        {
             n1 = p1.unwrap_or_else(|| {
                 at[a1].valence += 1;
                 v1
@@ -446,7 +486,8 @@ fn make_inp_atoms(mol: &Molecule, do_not_add_h: bool) -> Option<Made> {
                 for j in 0..count.max(0) as usize {
                     let Some(&en) = list.get(3 + j) else { break };
                     let endpoint = en - 1;
-                    if central < 0 || endpoint < 0 || central >= num_atoms || endpoint >= num_atoms {
+                    if central < 0 || endpoint < 0 || central >= num_atoms || endpoint >= num_atoms
+                    {
                         continue; // C would index out of bounds here
                     }
                     let (c, e) = (central as usize, endpoint as usize);
@@ -469,7 +510,11 @@ fn make_inp_atoms(mol: &Molecule, do_not_add_h: bool) -> Option<Made> {
     }
 
     calculate_valences(mol, &mut at, do_not_add_h, &mut err);
-    Some(Made { atoms: at, num_bonds, err })
+    Some(Made {
+        atoms: at,
+        num_bonds,
+        err,
+    })
 }
 
 fn calculate_valences(mol: &Molecule, at: &mut [InpAtom], do_not_add_h: bool, err: &mut i32) {
@@ -500,7 +545,9 @@ fn calculate_valences(mol: &Molecule, at: &mut [InpAtom], do_not_add_h: bool, er
                 num_bond_type[bt as usize] += 1;
             }
             for n1 in 0..3 {
-                at[a1].chem_bonds_valence = at[a1].chem_bonds_valence.wrapping_add(((n1 + 1) * num_bond_type[n1 as usize]) as i8);
+                at[a1].chem_bonds_valence = at[a1]
+                    .chem_bonds_valence
+                    .wrapping_add(((n1 + 1) * num_bond_type[n1 as usize]) as i8);
             }
             let mut n2 = num_bond_type[3];
             if n2 != 0 {
@@ -524,7 +571,8 @@ fn calculate_valences(mol: &Molecule, at: &mut [InpAtom], do_not_add_h: bool, er
                                 }
                             }
                         }
-                        at[a1].chem_bonds_valence = at[a1].chem_bonds_valence.wrapping_add(n2 as i8);
+                        at[a1].chem_bonds_valence =
+                            at[a1].chem_bonds_valence.wrapping_add(n2 as i8);
                         *err |= 32;
                         n2 = 0;
                     }
@@ -533,7 +581,12 @@ fn calculate_valences(mol: &Molecule, at: &mut [InpAtom], do_not_add_h: bool, er
             if n2 != 0 && valence == 0 {
                 let num_h = at[a1].numh();
                 let chem_valence = at[a1].chem_bonds_valence as i32;
-                let (el, ch, rad, nv) = (at[a1].el_number as i32, at[a1].charge as i32, at[a1].radical as i32, at[a1].valence as i32);
+                let (el, ch, rad, nv) = (
+                    at[a1].el_number as i32,
+                    at[a1].charge as i32,
+                    at[a1].radical as i32,
+                    at[a1].valence as i32,
+                );
                 let arom = detect_unusual_el_valence(el, ch, rad, chem_valence, num_h, nv);
                 let no_arom = detect_unusual_el_valence(el, ch, rad, chem_valence - 1, num_h, nv);
                 if arom != 0 && no_arom == 0 && n_bonds_val_to_metal(at, a1) == 0 {
@@ -631,14 +684,23 @@ pub struct AtomOptions {
 
 impl Default for AtomOptions {
     fn default() -> Self {
-        AtomOptions { do_not_add_h: false, max_num_at: 32766 }
+        AtomOptions {
+            do_not_add_h: false,
+            max_num_at: 32766,
+        }
     }
 }
 
 /// The post-processing part of `ReadMolfileToInpAtoms` for a record that `ReadMolfile` returned.
 /// `read_err` is the error code of the molfile reader (non-zero => no atoms are built).
 pub fn read_inp_atoms(mol: &Molecule, read_err: i32, opts: AtomOptions) -> InpAtoms {
-    let mut out = InpAtoms { num_atoms: 0, atoms: Vec::new(), num_bonds: 0, num_dimensions: 0, err: read_err };
+    let mut out = InpAtoms {
+        num_atoms: 0,
+        atoms: Vec::new(),
+        num_bonds: 0,
+        num_dimensions: 0,
+        err: read_err,
+    };
     if read_err != 0 {
         return out;
     }
@@ -658,7 +720,11 @@ pub fn read_inp_atoms(mol: &Molecule, read_err: i32, opts: AtomOptions) -> InpAt
         if err >= 0 {
             if !out.atoms.is_empty() {
                 out.num_dimensions = set_inp_atoms_xyz(mol, &mut out.atoms, &mut err);
-                if out.atoms.iter().any(|a| a.num_iso_h.iter().map(|&v| v as i32).sum::<i32>() > MAXVAL_I32) {
+                if out
+                    .atoms
+                    .iter()
+                    .any(|a| a.num_iso_h.iter().map(|&v| v as i32).sum::<i32>() > MAXVAL_I32)
+                {
                     err = 78;
                     num_atoms = -1;
                 }
@@ -695,7 +761,10 @@ mod tests {
     #[test]
     fn implicit_hydrogens() {
         let r = atoms(ETHANOL);
-        assert_eq!((r.num_atoms, r.num_bonds, r.num_dimensions, r.err), (3, 2, 2, 0));
+        assert_eq!(
+            (r.num_atoms, r.num_bonds, r.num_dimensions, r.err),
+            (3, 2, 2, 0)
+        );
         let h: Vec<i8> = r.atoms.iter().map(|a| a.num_h).collect();
         assert_eq!(h, vec![3, 2, 1]);
     }
@@ -703,11 +772,16 @@ mod tests {
     #[test]
     fn alias_and_deuterium() {
         // "CH3" alias on atom 1 -> element C with 3 H; "D" -> H with isotope 2
-        let s = ETHANOL.replace("C   0  0\n    1.0000", "CH3 0  0\n    1.0000").replace("O   0  0", "D   0  0");
+        let s = ETHANOL
+            .replace("C   0  0\n    1.0000", "CH3 0  0\n    1.0000")
+            .replace("O   0  0", "D   0  0");
         let r = atoms(&s);
         assert_eq!(r.atoms[0].elname, b"C");
         assert_eq!(r.atoms[0].num_h, 3);
-        assert_eq!((r.atoms[2].elname.as_slice(), r.atoms[2].iso_atw_diff), (&b"H"[..], 2));
+        assert_eq!(
+            (r.atoms[2].elname.as_slice(), r.atoms[2].iso_atw_diff),
+            (&b"H"[..], 2)
+        );
     }
 
     #[test]

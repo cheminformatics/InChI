@@ -13,7 +13,11 @@ fn list<T: std::str::FromStr>(s: &str) -> Vec<T> {
 /// `A <i> <orig> <el> key=value... <neighbour>:<type>:<stereo>...`
 pub fn parse_atom(line: &str) -> Atom {
     let mut f = line.split(' ').skip(2);
-    let mut a = Atom { orig_at_number: parse_number(f.next().unwrap()), elname: f.next().unwrap().to_string(), ..Atom::default() };
+    let mut a = Atom {
+        orig_at_number: parse_number(f.next().unwrap()),
+        elname: f.next().unwrap().to_string(),
+        ..Atom::default()
+    };
     for t in f {
         if let Some((key, v)) = t.split_once('=') {
             match key {
@@ -30,7 +34,12 @@ pub fn parse_atom(line: &str) -> Atom {
                 "cp" => a.c_point = parse_number(v),
                 "ring" => {
                     let r = list::<u16>(v);
-                    (a.cut_vertex, a.ring_system, a.atoms_in_ring_system, a.block_system) = (r[0] as i8, r[1], r[2], r[3]);
+                    (
+                        a.cut_vertex,
+                        a.ring_system,
+                        a.atoms_in_ring_system,
+                        a.block_system,
+                    ) = (r[0] as i8, r[1], r[2], r[3]);
                 }
                 _ => panic!("unknown key {key}"),
             }

@@ -56,7 +56,12 @@ fn endpoint_valence(el: u8) -> u8 {
 
 fn in_3_ring(atoms: &[Atom], c: usize) -> bool {
     let nb = &atoms[c].neighbor;
-    nb.iter().any(|&a| atoms[a as usize].neighbor.iter().any(|b| *b as usize != c && nb.contains(b)))
+    nb.iter().any(|&a| {
+        atoms[a as usize]
+            .neighbor
+            .iter()
+            .any(|b| *b as usize != c && nb.contains(b))
+    })
 }
 
 /// `bInpAtomHasRequirdNeigh`
@@ -73,13 +78,20 @@ fn has_required_neighbors(atoms: &[Atom], c: usize, required: u8, double_bonds: 
             }
             for &y in &a.neighbor[i + 1..] {
                 let y = &atoms[y as usize];
-                if y.neighbor.len() == 1 && x.el_number == y.el_number && x.num_h != y.num_h && x.elname != "C" {
+                if y.neighbor.len() == 1
+                    && x.el_number == y.el_number
+                    && x.num_h != y.num_h
+                    && x.elname != "C"
+                {
                     return false;
                 }
             }
         }
     }
-    if a.neighbor.iter().any(|&x| matches!(atoms[x as usize].elname.as_str(), "Zz" | "Zy")) {
+    if a.neighbor
+        .iter()
+        .any(|&x| matches!(atoms[x as usize].elname.as_str(), "Zz" | "Zy"))
+    {
         return false;
     }
     let (mut single, mut multiple) = (0, 0);
@@ -162,7 +174,10 @@ pub fn atom_parity(atoms: &[Atom], xyz: &[[f64; 3]], removed: &[RemovedH], c: us
         return PARITY_NONE;
     }
     let centre = xyz[c];
-    let flat = a.neighbor.iter().all(|&n| (centre[2] - xyz[n as usize][2]).abs() <= ZERO_LENGTH);
+    let flat = a
+        .neighbor
+        .iter()
+        .all(|&n| (centre[2] - xyz[n as usize][2]).abs() <= ZERO_LENGTH);
     // the neighbour vectors and their bond kinds
     let mut nb: Vec<([f64; 3], Z)> = Vec::new();
     let mut explicit_h = 0;
@@ -176,7 +191,10 @@ pub fn atom_parity(atoms: &[Atom], xyz: &[[f64; 3]], removed: &[RemovedH], c: us
     }
     for (k, &n) in a.neighbor.iter().enumerate() {
         let p = xyz[n as usize];
-        nb.push(([p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]], z_type(a.bond_stereo[k], flat)));
+        nb.push((
+            [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]],
+            z_type(a.bond_stereo[k], flat),
+        ));
     }
     // Standard InChI treats an unknown ("either") bond as undefined
     if nb.iter().any(|&(_, k)| k == Z::Either) {
@@ -200,7 +218,8 @@ pub fn atom_parity(atoms: &[Atom], xyz: &[[f64; 3]], removed: &[RemovedH], c: us
             _ => {}
         }
     }
-    let add = nb.len() == 3 && (must == 3 || (must == 4 && a.num_h - explicit_h == 1 && a.num_h - iso_h == 1));
+    let add = nb.len() == 3
+        && (must == 3 || (must == 4 && a.num_h - explicit_h == 1 && a.num_h - iso_h == 1));
     if nb.len() == 3 && !add {
         return PARITY_NONE;
     }
@@ -219,7 +238,11 @@ fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], -(a[0] * b[2] - a[2] * b[0]), a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        -(a[0] * b[2] - a[2] * b[0]),
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -238,17 +261,28 @@ struct Half {
 }
 
 fn can_have_stereo_bond(a: &Atom) -> bool {
-    matches!((a.elname.as_str(), a.charge), ("C" | "Si" | "Ge", 0) | ("N", 0 | 1)) && (a.radical == 0 || a.radical == 1)
+    matches!(
+        (a.elname.as_str(), a.charge),
+        ("C" | "Si" | "Ge", 0) | ("N", 0 | 1)
+    ) && (a.radical == 0 || a.radical == 1)
 }
 
 fn can_end_allene(a: &Atom) -> bool {
-    matches!(a.elname.as_str(), "C" | "Si" | "Ge") && a.charge == 0 && (a.radical == 0 || a.radical == 1)
+    matches!(a.elname.as_str(), "C" | "Si" | "Ge")
+        && a.charge == 0
+        && (a.radical == 0 || a.radical == 1)
 }
 
 fn half_parity(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], c: usize) -> Half {
     let a = &atoms[c];
-    let mut half = Half { parity: PARITY_UNDEFINED as i32, normal: [0, 0, 100] };
-    let none = |parity| Half { parity, normal: [0, 0, 100] };
+    let mut half = Half {
+        parity: PARITY_UNDEFINED as i32,
+        normal: [0, 0, 100],
+    };
+    let none = |parity| Half {
+        parity,
+        normal: [0, 0, 100],
+    };
     let num_h = a.num_h as usize;
     if num_h > 3 || !matches!(a.neighbor.len() + num_h, 2 | 3) || !can_have_stereo_bond(a) {
         return none(0);
@@ -280,16 +314,26 @@ fn half_parity(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], c: usize) -> Ha
         return exit(half);
     }
     if a.neighbor.len() + explicit.len() < 2 {
-        return none(if num_h == 1 { PARITY_UNDEFINED as i32 } else { -(PARITY_UNDEFINED as i32) });
+        return none(if num_h == 1 {
+            PARITY_UNDEFINED as i32
+        } else {
+            -(PARITY_UNDEFINED as i32)
+        });
     }
     // with two neighbours only, an H must make up the third (not asked of a nitrogen, which has a lone pair)
     let nitrogen = a.elname == "N" && a.charge == 0;
     let plain_explicit = explicit.iter().any(|h| ignore_iso || h.isotope == 0);
-    if a.neighbor.len() + explicit.len() == 2 && !nitrogen && !((plain_h == 1 && !plain_explicit) || (num_h == 1 && explicit.is_empty())) {
+    if a.neighbor.len() + explicit.len() == 2
+        && !nitrogen
+        && !((plain_h == 1 && !plain_explicit) || (num_h == 1 && explicit.is_empty()))
+    {
         return exit(half);
     }
     let centre = xyz[c];
-    let flat = a.neighbor.iter().all(|&n| (centre[2] - xyz[n as usize][2]).abs() <= ZERO_LENGTH);
+    let flat = a
+        .neighbor
+        .iter()
+        .all(|&n| (centre[2] - xyz[n as usize][2]).abs() <= ZERO_LENGTH);
     let mut at = [[0.0; 3]; 3];
     let mut count = 0;
     let mut either = false;
@@ -307,7 +351,11 @@ fn half_parity(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], c: usize) -> Ha
         count += 1;
     };
     for h in &explicit {
-        add(h.xyz, h.stereo.saturating_neg(), (h.xyz[2] - centre[2]).abs() <= ZERO_LENGTH);
+        add(
+            h.xyz,
+            h.stereo.saturating_neg(),
+            (h.xyz[2] - centre[2]).abs() <= ZERO_LENGTH,
+        );
     }
     for (k, &n) in a.neighbor.iter().enumerate() {
         add(xyz[n as usize], a.bond_stereo[k], flat);
@@ -317,7 +365,11 @@ fn half_parity(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], c: usize) -> Ha
         return exit(half);
     }
     if count == 2 {
-        at[2] = [-(at[0][0] + at[1][0]), -(at[0][1] + at[1][1]), -(at[0][2] + at[1][2])];
+        at[2] = [
+            -(at[0][0] + at[1][0]),
+            -(at[0][1] + at[1][1]),
+            -(at[0][2] + at[1][2]),
+        ];
     }
     let lengths = at.map(len);
     let min = lengths.iter().fold(f64::MAX, |a, &b| a.min(b));
@@ -353,7 +405,10 @@ fn half_parity(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], c: usize) -> Ha
     if normal_len < MIN_SINE * edge_len[p0] * edge_len[p1] {
         return exit(half);
     }
-    normal = scale(normal, if normal[2] > 0.0 { 1.0 } else { -1.0 } / normal_len);
+    normal = scale(
+        normal,
+        if normal[2] > 0.0 { 1.0 } else { -1.0 } / normal_len,
+    );
     let x = sub(at[0], scale(normal, dot(at[0], normal)));
     let x = scale(x, 1.0 / len(x));
     let y = cross(normal, x);
@@ -377,7 +432,13 @@ fn half_parity(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], c: usize) -> Ha
     };
     let (first, second) = (angle(at[1]), angle(at[2]));
     half.parity = 2 - i32::from(first < second);
-    half.normal = normal.map(|v| if v >= 0.0 { (0.5 + 100.0 * v).floor() as i32 } else { -(0.5 - 100.0 * v).floor() as i32 });
+    half.normal = normal.map(|v| {
+        if v >= 0.0 {
+            (0.5 + 100.0 * v).floor() as i32
+        } else {
+            -(0.5 - 100.0 * v).floor() as i32
+        }
+    });
     if count == 2 && (first - std::f64::consts::PI).abs() < MIN_SINE {
         half.parity = PARITY_UNDEFINED as i32;
     }
@@ -455,14 +516,24 @@ fn hetero_kind(a: &Atom) -> Option<usize> {
 }
 
 fn is_oxide(atoms: &[Atom], c: usize) -> bool {
-    atoms[c].neighbor.iter().zip(&atoms[c].bond_type).any(|(&n, &t)| {
-        let n = &atoms[n as usize];
-        match t & 0x0f {
-            2 => n.neighbor.len() == 1 && n.charge == 0 && n.num_h == 0 && n.radical == 0 && endpoint_valence(n.el_number) == 2,
-            8 | 9 => n.neighbor.len() == 1 && endpoint_valence(n.el_number) == 2,
-            _ => false,
-        }
-    })
+    atoms[c]
+        .neighbor
+        .iter()
+        .zip(&atoms[c].bond_type)
+        .any(|(&n, &t)| {
+            let n = &atoms[n as usize];
+            match t & 0x0f {
+                2 => {
+                    n.neighbor.len() == 1
+                        && n.charge == 0
+                        && n.num_h == 0
+                        && n.radical == 0
+                        && endpoint_valence(n.el_number) == 2
+                }
+                8 | 9 => n.neighbor.len() == 1 && endpoint_valence(n.el_number) == 2,
+                _ => false,
+            }
+        })
 }
 
 /// 1: a neutral two-coordinate `N(III)`, 2: a neutral three-coordinate `N(V)`.
@@ -529,12 +600,22 @@ pub struct Geometry {
 impl Geometry {
     /// The descriptors the isotopic layer works with, in the place of the main ones.
     pub fn isotopic(&self) -> Geometry {
-        Geometry { parity: self.iso_parity.clone(), bonds: self.iso_bonds.clone(), iso_parity: self.iso_parity.clone(), iso_bonds: self.iso_bonds.clone() }
+        Geometry {
+            parity: self.iso_parity.clone(),
+            bonds: self.iso_bonds.clone(),
+            iso_parity: self.iso_parity.clone(),
+            iso_bonds: self.iso_bonds.clone(),
+        }
     }
 }
 
 pub fn geometry(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH]) -> Geometry {
-    let mut out = Geometry { parity: vec![0; atoms.len()], bonds: vec![Vec::new(); atoms.len()], iso_parity: vec![0; atoms.len()], iso_bonds: vec![Vec::new(); atoms.len()] };
+    let mut out = Geometry {
+        parity: vec![0; atoms.len()],
+        bonds: vec![Vec::new(); atoms.len()],
+        iso_parity: vec![0; atoms.len()],
+        iso_bonds: vec![Vec::new(); atoms.len()],
+    };
     for i in 0..atoms.len() {
         let parity = atom_parity(atoms, xyz, removed, i);
         if parity != 0 {
@@ -553,10 +634,14 @@ pub fn geometry(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH]) -> Geometry {
 /// The stereo bonds from atom `a` to lower-numbered atoms.
 fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out: &mut Geometry) {
     let at = &atoms[a];
-    if !matches!(at.neighbor.len() + at.num_h as usize, 2 | 3) || !can_have_stereo_bond(at) || at.c_point != 0 {
+    if !matches!(at.neighbor.len() + at.num_h as usize, 2 | 3)
+        || !can_have_stereo_bond(at)
+        || at.c_point != 0
+    {
         return;
     }
-    if at.num_h == 0 && at.neighbor.len() == 2 && at.bond_type.iter().all(|&t| allowed_bond(t) == 2) {
+    if at.num_h == 0 && at.neighbor.len() == 2 && at.bond_type.iter().all(|&t| allowed_bond(t) == 2)
+    {
         return;
     }
     let (mut doubles, mut alternating, mut wrong, mut chains, mut chain_length) = (0, 0, 0, 0, 0u8);
@@ -572,7 +657,9 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
         match kind {
             4 => {
                 alternating += 1;
-                if at.ring_system != atoms[other].ring_system || !can_have_stereo_bond(&atoms[other]) {
+                if at.ring_system != atoms[other].ring_system
+                    || !can_have_stereo_bond(&atoms[other])
+                {
                     continue;
                 }
             }
@@ -583,7 +670,9 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
                     let mut middle;
                     loop {
                         let b = &atoms[other];
-                        middle = b.num_h == 0 && b.neighbor.len() == 2 && b.bond_type.iter().all(|&t| allowed_bond(t) == 2);
+                        middle = b.num_h == 0
+                            && b.neighbor.len() == 2
+                            && b.bond_type.iter().all(|&t| allowed_bond(t) == 2);
                         if !(middle && can_end_allene(b)) || length > 20 {
                             break;
                         }
@@ -651,10 +740,19 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
             && back.is_some()
             && b.c_point == 0
             && doubles_b <= 2;
-        if ok && (nitrogen | nitrogen_b) == 3 && ((nitrogen == 2 && !is_oxide(atoms, a)) || (nitrogen_b == 2 && !is_oxide(atoms, other))) {
+        if ok
+            && (nitrogen | nitrogen_b) == 3
+            && ((nitrogen == 2 && !is_oxide(atoms, a))
+                || (nitrogen_b == 2 && !is_oxide(atoms, other)))
+        {
             ok = false;
         }
-        if ok && doubles_b == 2 && !(chain_length == 0 && two_double_bonds_allowed(b, hetero_b) && (nitrogen == 0 || is_oxide(atoms, other))) {
+        if ok
+            && doubles_b == 2
+            && !(chain_length == 0
+                && two_double_bonds_allowed(b, hetero_b)
+                && (nitrogen == 0 || is_oxide(atoms, other)))
+        {
             ok = false;
         }
         if chain_length > 0 && alternating_b > 0 {
@@ -675,7 +773,9 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
         return;
     }
     for (k, b, unknown) in found {
-        if at.ring_system == atoms[b].ring_system && in_small_ring(atoms, a, at.neighbor[k] as usize) {
+        if at.ring_system == atoms[b].ring_system
+            && in_small_ring(atoms, a, at.neighbor[k] as usize)
+        {
             continue;
         }
         let one = half_parity(atoms, xyz, removed, a);
@@ -704,11 +804,30 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
             let result_iso = action_iso(p, unknown).min(action_iso(q, unknown));
             if result_iso > 0 && out.iso_bonds[a].len() < 3 && out.iso_bonds[b].len() < 3 {
                 let value = (result_iso as u8) | (chain_length * 8);
-                let back = atoms[b].neighbor.iter().position(|&n| n as usize == if chain_length == 0 { a } else { chain_end(atoms, a, k) });
-                out.iso_bonds[a].push(Bond { other: b as u16, parity: value, z_prod, position: k as u8 });
-                out.iso_bonds[b].push(Bond { other: a as u16, parity: value, z_prod, position: back.unwrap_or(0) as u8 });
+                let back = atoms[b].neighbor.iter().position(|&n| {
+                    n as usize
+                        == if chain_length == 0 {
+                            a
+                        } else {
+                            chain_end(atoms, a, k)
+                        }
+                });
+                out.iso_bonds[a].push(Bond {
+                    other: b as u16,
+                    parity: value,
+                    z_prod,
+                    position: k as u8,
+                });
+                out.iso_bonds[b].push(Bond {
+                    other: a as u16,
+                    parity: value,
+                    z_prod,
+                    position: back.unwrap_or(0) as u8,
+                });
                 for (atom, parity) in [(a, p.abs()), (b, q.abs())] {
-                    if out.iso_parity[atom] == 0 || (well(parity) && !well(out.iso_parity[atom] as i32)) {
+                    if out.iso_parity[atom] == 0
+                        || (well(parity) && !well(out.iso_parity[atom] as i32))
+                    {
                         out.iso_parity[atom] = parity as u8;
                     }
                 }
@@ -716,9 +835,26 @@ fn stereo_bonds(atoms: &[Atom], xyz: &[V3], removed: &[RemovedH], a: usize, out:
         }
         if result > 0 && p > 0 && q > 0 && out.bonds[a].len() < 3 && out.bonds[b].len() < 3 {
             let value = (result as u8) | (chain_length * 8);
-            let back = atoms[b].neighbor.iter().position(|&n| n as usize == if chain_length == 0 { a } else { chain_end(atoms, a, k) });
-            out.bonds[a].push(Bond { other: b as u16, parity: value, z_prod, position: k as u8 });
-            out.bonds[b].push(Bond { other: a as u16, parity: value, z_prod, position: back.unwrap_or(0) as u8 });
+            let back = atoms[b].neighbor.iter().position(|&n| {
+                n as usize
+                    == if chain_length == 0 {
+                        a
+                    } else {
+                        chain_end(atoms, a, k)
+                    }
+            });
+            out.bonds[a].push(Bond {
+                other: b as u16,
+                parity: value,
+                z_prod,
+                position: k as u8,
+            });
+            out.bonds[b].push(Bond {
+                other: a as u16,
+                parity: value,
+                z_prod,
+                position: back.unwrap_or(0) as u8,
+            });
             for (atom, parity) in [(a, p), (b, q)] {
                 if out.parity[atom] == 0 || (well(parity) && !well(out.parity[atom] as i32)) {
                     out.parity[atom] = parity as u8;
@@ -733,7 +869,10 @@ fn chain_end(atoms: &[Atom], a: usize, k: usize) -> usize {
     let (mut before, mut at) = (a, atoms[a].neighbor[k] as usize);
     for _ in 0..20 {
         let b = &atoms[at];
-        if !(b.num_h == 0 && b.neighbor.len() == 2 && b.bond_type.iter().all(|&t| allowed_bond(t) == 2)) {
+        if !(b.num_h == 0
+            && b.neighbor.len() == 2
+            && b.bond_type.iter().all(|&t| allowed_bond(t) == 2))
+        {
             break;
         }
         let next = b.neighbor[usize::from(b.neighbor[0] as usize == before)] as usize;
@@ -744,7 +883,15 @@ fn chain_end(atoms: &[Atom], a: usize, k: usize) -> usize {
 
 /// `triple_prod_char`: the relative orientation of the two end planes of a cumulene with an even number of
 /// double bonds, from the two normals and the axis.
-fn chain_product(atoms: &[Atom], xyz: &[V3], a: usize, k: usize, one: &Half, b: usize, two: &Half) -> i32 {
+fn chain_product(
+    atoms: &[Atom],
+    xyz: &[V3],
+    a: usize,
+    k: usize,
+    one: &Half,
+    b: usize,
+    two: &Half,
+) -> i32 {
     let near = atoms[a].neighbor[k] as usize;
     let back = chain_end(atoms, a, k);
     let mut p = [

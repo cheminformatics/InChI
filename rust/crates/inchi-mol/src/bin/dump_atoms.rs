@@ -8,7 +8,11 @@ fn list<T: std::fmt::Display>(v: impl Iterator<Item = T>) -> String {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let data = std::fs::read(a.get(1).expect("usage: dump_atoms file.sdf [max_atoms [do_not_add_h]]")).expect("read input");
+    let data = std::fs::read(
+        a.get(1)
+            .expect("usage: dump_atoms file.sdf [max_atoms [do_not_add_h]]"),
+    )
+    .expect("read input");
     let mut opts = AtomOptions::default();
     if let Some(m) = a.get(2) {
         opts.max_num_at = m.parse().unwrap();
@@ -24,9 +28,19 @@ fn main() {
         n += 1;
         let r = match &rec.molecule {
             Some(m) => read_inp_atoms(m, rec.err, opts),
-            None => inchi_mol::InpAtoms { num_atoms: 0, atoms: vec![], num_bonds: 0, num_dimensions: 0, err: rec.err },
+            None => inchi_mol::InpAtoms {
+                num_atoms: 0,
+                atoms: vec![],
+                num_bonds: 0,
+                num_dimensions: 0,
+                err: rec.err,
+            },
         };
-        let _ = writeln!(out, "REC {n} ret={} err={} dim={} nb={}", r.num_atoms, r.err, r.num_dimensions, r.num_bonds);
+        let _ = writeln!(
+            out,
+            "REC {n} ret={} err={} dim={} nb={}",
+            r.num_atoms, r.err, r.num_dimensions, r.num_bonds
+        );
         if r.num_atoms > 0 {
             for (i, at) in r.atoms.iter().enumerate().take(r.num_atoms as usize) {
                 let v = at.valence as usize;

@@ -38,9 +38,7 @@ fn extract_inchi_substring(s: &[u8]) -> Option<&[u8]> {
     }
     let start = s.windows(PREFIX.len()).position(|w| w == PREFIX)?;
     let p = &s[start..];
-    let allowed = |c: u8| {
-        c.is_ascii_alphanumeric() || b"()*+,-./;=?@".contains(&c)
-    };
+    let allowed = |c: u8| c.is_ascii_alphanumeric() || b"()*+,-./;=?@".contains(&c);
     let n = p.iter().position(|&c| !allowed(c)).unwrap_or(p.len());
     Some(&p[..n])
 }
@@ -115,7 +113,11 @@ pub fn inchi_key_from_inchi(source: &str) -> Result<InchiKey, KeyError> {
         j -= 1;
     }
 
-    let ncp = if jproto != 0 { jproto - pos_slash1 - 1 } else { j - pos_slash1 - 1 };
+    let ncp = if jproto != 0 {
+        jproto - pos_slash1 - 1
+    } else {
+        j - pos_slash1 - 1
+    };
     // C copies `ncp` bytes, which may include the terminating NUL; strlen() then ignores it.
     let smajor = &s[pos_slash1 + 1..(pos_slash1 + 1 + ncp).min(slen)];
 
@@ -136,7 +138,11 @@ pub fn inchi_key_from_inchi(source: &str) -> Result<InchiKey, KeyError> {
         };
     }
 
-    let mut sminor: Vec<u8> = if j != slen + 1 { s[j..].to_vec() } else { Vec::new() };
+    let mut sminor: Vec<u8> = if j != slen + 1 {
+        s[j..].to_vec()
+    } else {
+        Vec::new()
+    };
     let ml = sminor.len();
     if ml > 0 && ml < 255 {
         sminor.extend_from_within(..);
@@ -187,7 +193,11 @@ fn strtol(s: &[u8]) -> i64 {
         v = v.saturating_mul(10).saturating_add(i64::from(s[i] - b'0'));
         i += 1;
     }
-    if neg { -v } else { v }
+    if neg {
+        -v
+    } else {
+        v
+    }
 }
 
 #[cfg(test)]
@@ -196,7 +206,10 @@ mod tests {
 
     #[test]
     fn aspirin() {
-        let k = inchi_key_from_inchi("InChI=1S/C9H8O4/c1-6(10)13-8-5-3-2-4-7(8)9(11)12/h2-5H,1H3,(H,11,12)").unwrap();
+        let k = inchi_key_from_inchi(
+            "InChI=1S/C9H8O4/c1-6(10)13-8-5-3-2-4-7(8)9(11)12/h2-5H,1H3,(H,11,12)",
+        )
+        .unwrap();
         assert_eq!(k.key, "BSYNRYMUTXBXSQ-UHFFFAOYSA-N");
     }
 }

@@ -29,7 +29,12 @@ fn remove_bond(a: &mut Atom, k: usize) {
 }
 
 fn terminal_halogen(a: &Atom) -> bool {
-    HALOGENS.contains(&a.el_number) && a.neighbor.len() == 1 && a.chem_bonds_valence == 1 && a.charge == 0 && closed(a) && numh(a) == 0
+    HALOGENS.contains(&a.el_number)
+        && a.neighbor.len() == 1
+        && a.chem_bonds_valence == 1
+        && a.charge == 0
+        && closed(a)
+        && numh(a) == 0
 }
 
 /// `bIsAmmoniumSalt`: the position of the O or halogen to take off a five-bonded N, and the explicit H.
@@ -43,7 +48,10 @@ fn ammonium_salt(atoms: &[Atom], i: usize) -> Option<(usize, [usize; 4])> {
     let mut leaving = None;
     for (k, &n) in a.neighbor.iter().enumerate() {
         let t = &atoms[n as usize];
-        if t.num_h != 0 || (t.charge != 0 && (t.el_number != O || t.charge + a.charge != 0)) || !closed(t) {
+        if t.num_h != 0
+            || (t.charge != 0 && (t.el_number != O || t.charge + a.charge != 0))
+            || !closed(t)
+        {
             return None;
         }
         if t.el_number == H && t.neighbor.len() == 1 && t.charge == 0 && t.radical == 0 {
@@ -65,13 +73,23 @@ fn ammonium_salt(atoms: &[Atom], i: usize) -> Option<(usize, [usize; 4])> {
 }
 
 /// `DisconnectAmmoniumSalt`: cut N-O (or N-halogen) and move one H to the leaving atom.
-fn disconnect_ammonium(atoms: &mut [Atom], place: &[InpAtom], i: usize, k: usize, explicit: [usize; 4]) {
+fn disconnect_ammonium(
+    atoms: &mut [Atom],
+    place: &[InpAtom],
+    i: usize,
+    k: usize,
+    explicit: [usize; 4],
+) {
     let o = atoms[i].neighbor[k] as usize;
     if atoms[i].charge != 0 && atoms[i].charge + atoms[o].charge == 0 {
         atoms[i].charge = 0;
         atoms[o].charge = 0;
     }
-    let back = if atoms[o].neighbor.len() == 2 { (atoms[o].neighbor[1] as usize == i) as usize } else { 0 };
+    let back = if atoms[o].neighbor.len() == 2 {
+        (atoms[o].neighbor[1] as usize == i) as usize
+    } else {
+        0
+    };
     remove_bond(&mut atoms[o], back);
     remove_bond(&mut atoms[i], k);
     let mut move_explicit = None;
@@ -101,7 +119,10 @@ fn disconnect_ammonium(atoms: &mut [Atom], place: &[InpAtom], i: usize, k: usize
     let mut best: Option<(usize, usize)> = None;
     for (j, &n) in atoms[i].neighbor.iter().enumerate() {
         let n = n as usize;
-        if atoms[n].el_number == H && atoms[n].iso_atw_diff as usize == isotope && best.map_or(true, |(_, h)| distance(h) > distance(n)) {
+        if atoms[n].el_number == H
+            && atoms[n].iso_atw_diff as usize == isotope
+            && best.map_or(true, |(_, h)| distance(h) > distance(n))
+        {
             best = Some((j, n));
         }
     }
@@ -121,15 +142,24 @@ fn disconnect_ammonium(atoms: &mut [Atom], place: &[InpAtom], i: usize, k: usize
 fn metal_salt(atoms: &[Atom], i: usize) -> bool {
     let a = &atoms[i];
     let val = a.neighbor.len() as i32;
-    let kind = ELEMENTS.get(a.el_number as usize + 1).map_or(0, |e| e.el_type) & 3;
+    let kind = ELEMENTS
+        .get(a.el_number as usize + 1)
+        .map_or(0, |e| e.el_type)
+        & 3;
     if val == 0 || kind == 0 || a.num_h != 0 {
         return false;
     }
     let second = || {
-        let idx = if a.el_number > 1 { a.el_number as usize + 1 } else { 0 };
+        let idx = if a.el_number > 1 {
+            a.el_number as usize + 1
+        } else {
+            0
+        };
         ELEMENTS.get(idx).map_or(0, |e| e.c_valence[2][1] as i32)
     };
-    let normal = (a.charge == 0 && ((kind & 1 != 0 && val == std_valence(a.el_number, 0)) || (kind & 2 != 0 && val == second())))
+    let normal = (a.charge == 0
+        && ((kind & 1 != 0 && val == std_valence(a.el_number, 0))
+            || (kind & 2 != 0 && val == second())))
         || (a.charge > 0 && kind & 1 != 0 && val == std_valence(a.el_number, a.charge));
     normal
         && a.neighbor.iter().all(|&n| {
@@ -137,7 +167,13 @@ fn metal_salt(atoms: &[Atom], i: usize) -> bool {
             if terminal_halogen(o) {
                 return true;
             }
-            if o.el_number != O || numh(o) != 0 || o.neighbor.len() != 2 || o.charge != 0 || !closed(o) || !single_bonds_only(o) {
+            if o.el_number != O
+                || numh(o) != 0
+                || o.neighbor.len() != 2
+                || o.charge != 0
+                || !closed(o)
+                || !single_bonds_only(o)
+            {
                 return false;
             }
             let c = &atoms[o.neighbor[(o.neighbor[0] as usize == i) as usize] as usize];
@@ -200,9 +236,14 @@ fn disconnect_ligand(atoms: &mut [Atom], metal: &[bool], m: usize, j: usize) {
     const HETERO: [u8; 13] = [9, 17, 35, 53, 85, N, 15, 33, O, 16, 34, 52, 5];
     let ligand = atoms[m].neighbor[j] as usize;
     let is_metal = |n: u16| metal.get(n as usize).copied().unwrap_or(false);
-    let bonds: Vec<usize> = (0..atoms[ligand].neighbor.len()).filter(|&k| is_metal(atoms[ligand].neighbor[k])).collect();
+    let bonds: Vec<usize> = (0..atoms[ligand].neighbor.len())
+        .filter(|&k| is_metal(atoms[ligand].neighbor[k]))
+        .collect();
     let total_arom = atoms[ligand].bond_type.iter().filter(|&&t| t > 3).count() as i32;
-    let deleted_arom = bonds.iter().filter(|&&k| atoms[ligand].bond_type[k] > 3).count() as i32;
+    let deleted_arom = bonds
+        .iter()
+        .filter(|&&k| atoms[ligand].bond_type[k] > 3)
+        .count() as i32;
     if deleted_arom != 0 {
         for &k in &bonds {
             if atoms[ligand].bond_type[k] <= 3 {
@@ -214,7 +255,8 @@ fn disconnect_ligand(atoms: &mut [Atom], metal: &[bool], m: usize, j: usize) {
                 atoms[n].chem_bonds_valence -= (arom / 2 - (arom - 1) / 2) as i8;
             }
         }
-        atoms[ligand].chem_bonds_valence -= (total_arom / 2 - (total_arom - deleted_arom) / 2) as i8;
+        atoms[ligand].chem_bonds_valence -=
+            (total_arom / 2 - (total_arom - deleted_arom) / 2) as i8;
     }
     for &k in bonds.iter().rev() {
         let n = atoms[ligand].neighbor[k] as usize;
@@ -237,7 +279,12 @@ fn disconnect_ligand(atoms: &mut [Atom], metal: &[bool], m: usize, j: usize) {
     let Some(charge) = charge else { return };
     if (charge != a.charge || !closed(a)) && bonds.len() == 1 {
         // =N= and the like keep no +1
-        if charge == 1 && val == 4 && a.neighbor.len() == 2 && a.chem_bonds_valence == 4 && a.bond_type[0] == a.bond_type[1] {
+        if charge == 1
+            && val == 4
+            && a.neighbor.len() == 2
+            && a.chem_bonds_valence == 4
+            && a.bond_type[0] == a.bond_type[1]
+        {
             return;
         }
         atoms[m].charge -= charge - atoms[ligand].charge;
@@ -271,7 +318,11 @@ pub fn disconnect_metals(atoms: &mut Vec<Atom>) -> bool {
             continue;
         }
         for isotope in 0..4usize {
-            let count = if isotope == 0 { new[i].num_h } else { new[i].num_iso_h[isotope - 1] };
+            let count = if isotope == 0 {
+                new[i].num_h
+            } else {
+                new[i].num_iso_h[isotope - 1]
+            };
             for _ in 0..count.max(0) {
                 let h = new.len();
                 new.push(Atom {
@@ -306,7 +357,13 @@ pub fn disconnect_metals(atoms: &mut Vec<Atom>) -> bool {
                 continue;
             }
             for j in (0..new[i].neighbor.len()).rev() {
-                if j < new[i].neighbor.len() && metal.get(new[i].neighbor[j] as usize).copied().unwrap_or(false) == between_metals {
+                if j < new[i].neighbor.len()
+                    && metal
+                        .get(new[i].neighbor[j] as usize)
+                        .copied()
+                        .unwrap_or(false)
+                        == between_metals
+                {
                     disconnect_ligand(&mut new, &metal, i, j);
                 }
             }

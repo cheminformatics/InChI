@@ -9,13 +9,15 @@ macro_rules! why {
     };
 }
 
-pub mod norm;
 pub mod canon;
-pub mod layers;
-pub mod stereo;
 pub mod canon_stereo;
 mod from_norm;
-pub use from_norm::{canonical_stereo_of, canonical_stereo_of_iso, canonical_tables, inchi_norm, CanonicalTables};
+pub mod layers;
+pub mod norm;
+pub mod stereo;
+pub use from_norm::{
+    canonical_stereo_of, canonical_stereo_of_iso, canonical_tables, inchi_norm, CanonicalTables,
+};
 
 use inchi_mol::InpAtom;
 
@@ -38,11 +40,18 @@ pub enum Unsupported {
 pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     // a charged radical atom in an aromatic (type 4) system: C may fail with 'Cannot process aromatic bonds' (-9986),
     // which the normaliser does not detect (found by dsyn3)
-    if atoms_in.iter().any(|a| a.radical != 0 && a.charge != 0 && (0..a.valence as usize).any(|k| a.bond_type[k] == 4)) {
+    if atoms_in.iter().any(|a| {
+        a.radical != 0 && a.charge != 0 && (0..a.valence as usize).any(|k| a.bond_type[k] == 4)
+    }) {
         return Err(Unsupported::Charge);
     }
     // a multiple bond to a hydrogen atom (found by dsyn3): C leaves the other atom without implicit H
-    if atoms_in.iter().any(|a| (0..a.valence as usize).any(|k| a.bond_type[k] >= 2 && (a.el_number == 1 || atoms_in[a.neighbor[k] as usize].el_number == 1))) {
+    if atoms_in.iter().any(|a| {
+        (0..a.valence as usize).any(|k| {
+            a.bond_type[k] >= 2
+                && (a.el_number == 1 || atoms_in[a.neighbor[k] as usize].el_number == 1)
+        })
+    }) {
         return Err(Unsupported::OddBond);
     }
     // `None`: the input is outside what the normaliser reads (bond types, more than 20 bonds)
@@ -94,7 +103,12 @@ fn renumber(atoms: &[InpAtom], seed: u64) -> Vec<InpAtom> {
 }
 
 /// The string of the components of one structure.
-fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: (u32, u32)) -> Result<String, Unsupported> {
+fn write_inchi(
+    mut built: Vec<Component>,
+    p_total: i32,
+    het_any: bool,
+    het_tot: (u32, u32),
+) -> Result<String, Unsupported> {
     built.sort_by(compare_components);
 
     let mut s = String::from("InChI=1S/");
@@ -106,7 +120,16 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
             _ => groups.push((1, c)),
         }
     }
-    let f: Vec<String> = groups.iter().map(|(k, c)| if *k > 1 { format!("{k}{}", c.formula) } else { c.formula.clone() }).collect();
+    let f: Vec<String> = groups
+        .iter()
+        .map(|(k, c)| {
+            if *k > 1 {
+                format!("{k}{}", c.formula)
+            } else {
+                c.formula.clone()
+            }
+        })
+        .collect();
     s.push_str(&f.join("."));
     // connections
     let mut parts: Vec<String> = Vec::new();
@@ -142,7 +165,11 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
         let hs = {
             let h = layers::h_string(&c.h);
             let t = taut_string(&c.tvec);
-            if h.is_empty() || t.is_empty() { h + &t } else { format!("{h},{t}") }
+            if h.is_empty() || t.is_empty() {
+                h + &t
+            } else {
+                format!("{h},{t}")
+            }
         };
         let mut k = 1;
         if !hs.is_empty() {
@@ -176,7 +203,11 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
                     k += 1;
                 }
             }
-            let t = if c.charge == 0 { String::new() } else { format!("{:+}", c.charge) };
+            let t = if c.charge == 0 {
+                String::new()
+            } else {
+                format!("{:+}", c.charge)
+            };
             parts.push(if k > 1 { format!("{k}*{t}") } else { t });
             i += k;
         }
@@ -193,47 +224,102 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
         let mut i = 0;
         while i < n {
             let mut j = i + 1;
-            while j < n && compare_components(&built[i], &built[j]) == std::cmp::Ordering::Equal { j += 1; }
+            while j < n && compare_components(&built[i], &built[j]) == std::cmp::Ordering::Equal {
+                j += 1;
+            }
             if j - i > 1 {
-                if built[i..j].iter().any(|c| c.iso.iter().any(|e| e.2 > 0 || e.3 > 0)) { return Err(Unsupported::Isotopes); }
+                if built[i..j]
+                    .iter()
+                    .any(|c| c.iso.iter().any(|e| e.2 > 0 || e.3 > 0))
+                {
+                    return Err(Unsupported::Isotopes);
+                }
                 built[i..j].sort_by(|a, b| {
-                    let ka: Vec<(u16, i32)> = a.iso.iter().map(|e| (e.0, e.1.unwrap_or(0))).collect();
-                    let kb: Vec<(u16, i32)> = b.iso.iter().map(|e| (e.0, e.1.unwrap_or(0))).collect();
+                    let ka: Vec<(u16, i32)> =
+                        a.iso.iter().map(|e| (e.0, e.1.unwrap_or(0))).collect();
+                    let kb: Vec<(u16, i32)> =
+                        b.iso.iter().map(|e| (e.0, e.1.unwrap_or(0))).collect();
                     kb.len().cmp(&ka.len()).then_with(|| kb.cmp(&ka))
                 });
             }
             i = j;
         }
     }
-    let has_st = built.iter().any(|c| !c.stereo.is_empty() || !c.bstereo.is_empty() || c.ilayer);
+    let has_st = built
+        .iter()
+        .any(|c| !c.stereo.is_empty() || !c.bstereo.is_empty() || c.ilayer);
     // equal structures that differ in charge and in isotopes: C compares the isotopic layer before the charge (ccdc, alex
     // probes), the order used here compares the charge first
-    if iso_out && built.iter().enumerate().any(|(i, a)| built[i + 1..].iter().any(|b| a.ct == b.ct && a.nat == b.nat && a.h == b.h && a.tvec == b.tvec && a.charge != b.charge && a.iso != b.iso)) {
+    if iso_out
+        && built.iter().enumerate().any(|(i, a)| {
+            built[i + 1..].iter().any(|b| {
+                a.ct == b.ct
+                    && a.nat == b.nat
+                    && a.h == b.h
+                    && a.tvec == b.tvec
+                    && a.charge != b.charge
+                    && a.iso != b.iso
+            })
+        })
+    {
         return Err(Unsupported::Isotopes);
     }
-    if iso_out && built.iter().any(|c| c.meso && !c.ported) { return Err(Unsupported::Isotopes); }
-    if iso_out && (p_layer != 0 || (has_st && (1..built.len()).any(|j| compare_components(&built[j - 1], &built[j]) == std::cmp::Ordering::Equal))) {
+    if iso_out && built.iter().any(|c| c.meso && !c.ported) {
+        return Err(Unsupported::Isotopes);
+    }
+    if iso_out
+        && (p_layer != 0
+            || (has_st
+                && (1..built.len()).any(|j| {
+                    compare_components(&built[j - 1], &built[j]) == std::cmp::Ordering::Equal
+                })))
+    {
         return Err(Unsupported::Isotopes);
     }
     let mut iso_sfx = String::new();
     if iso_out {
-        let fmt_c = |c: &Component| -> String { c.iso.iter().map(|&(n, d, nt, nd)| {
-            let mut e = n.to_string();
-            if let Some(d) = d { e.push(if d < 0 { '-' } else { '+' }); e.push_str(&d.abs().to_string()); }
-            if nt > 0 { e.push('T'); if nt > 1 { e.push_str(&nt.to_string()); } }
-            if nd > 0 { e.push('D'); if nd > 1 { e.push_str(&nd.to_string()); } }
-            e
-        }).collect::<Vec<_>>().join(",") };
+        let fmt_c = |c: &Component| -> String {
+            c.iso
+                .iter()
+                .map(|&(n, d, nt, nd)| {
+                    let mut e = n.to_string();
+                    if let Some(d) = d {
+                        e.push(if d < 0 { '-' } else { '+' });
+                        e.push_str(&d.abs().to_string());
+                    }
+                    if nt > 0 {
+                        e.push('T');
+                        if nt > 1 {
+                            e.push_str(&nt.to_string());
+                        }
+                    }
+                    if nd > 0 {
+                        e.push('D');
+                        if nd > 1 {
+                            e.push_str(&nd.to_string());
+                        }
+                    }
+                    e
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         let raw: Vec<String> = built.iter().map(|c| fmt_c(c)).collect();
         let mut txt: Vec<String> = Vec::new();
         let mut i = 0;
         while i < built.len() {
             let mut j = i + 1;
             while j < built.len() && !raw[i].is_empty() && raw[j] == raw[i] {
-                if built[j].ct != built[i].ct { return Err(Unsupported::Isotopes); }
+                if built[j].ct != built[i].ct {
+                    return Err(Unsupported::Isotopes);
+                }
                 j += 1;
             }
-            if j - i > 1 { txt.push(format!("{}*{}", j - i, raw[i])); } else { txt.push(raw[i].clone()); }
+            if j - i > 1 {
+                txt.push(format!("{}*{}", j - i, raw[i]));
+            } else {
+                txt.push(raw[i].clone());
+            }
             i = j;
         }
         iso_sfx.push_str("/i");
@@ -242,21 +328,90 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
     }
     if het_any {
         iso_sfx.push_str(if iso_out { "/h" } else { "/i/h" });
-        if het_tot.0 > 0 { iso_sfx.push('T'); if het_tot.0 > 1 { iso_sfx.push_str(&het_tot.0.to_string()); } }
-        if het_tot.1 > 0 { iso_sfx.push('D'); if het_tot.1 > 1 { iso_sfx.push_str(&het_tot.1.to_string()); } }
+        if het_tot.0 > 0 {
+            iso_sfx.push('T');
+            if het_tot.0 > 1 {
+                iso_sfx.push_str(&het_tot.0.to_string());
+            }
+        }
+        if het_tot.1 > 0 {
+            iso_sfx.push('D');
+            if het_tot.1 > 1 {
+                iso_sfx.push_str(&het_tot.1.to_string());
+            }
+        }
     }
     // tetrahedral stereo (single stereo component only)
-    let sc: Vec<usize> = (0..built.len()).filter(|&i| !built[i].stereo.is_empty() || !built[i].bstereo.is_empty()).collect();
-    if built.iter().filter(|c| c.ilayer).count() > 1 || (built.len() > 1 && !sc.is_empty() && built.iter().any(|c| c.ilayer)) {
+    let sc: Vec<usize> = (0..built.len())
+        .filter(|&i| !built[i].stereo.is_empty() || !built[i].bstereo.is_empty())
+        .collect();
+    if built.iter().filter(|c| c.ilayer).count() > 1
+        || (built.len() > 1 && !sc.is_empty() && built.iter().any(|c| c.ilayer))
+    {
         return Err(Unsupported::Isotopes); // several stereo components with an isotopic layer: not ported
     }
-    let twin = sc.len() == 1 && built.len() > 1 && (0..built.len()).any(|j| j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat);
+    let twin = sc.len() == 1
+        && built.len() > 1
+        && (0..built.len()).any(|j| {
+            j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat
+        });
     if sc.len() > 1 || twin {
         let nb = built.len();
-        let inv_of = |i: usize| !built[i].meso && built[i].stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
-        let ttxt: Vec<String> = (0..nb).map(|i| { let inv = inv_of(i); built[i].stereo.iter().map(|&(n, p)| { let p = if inv && p != 3 { 3 - p } else { p }; format!("{n}{}", match p { 1 => '-', 2 => '+', _ => '?' }) }).collect::<Vec<_>>().join(",") }).collect();
-        let btxt: Vec<String> = (0..nb).map(|i| built[i].bstereo.iter().map(|&(h, l, p)| format!("{h}-{l}{}", match p { 1 => '-', 2 => '+', _ => '?' })).collect::<Vec<_>>().join(",")).collect();
-        let b_dup = (1..nb).any(|a| !btxt[a].is_empty() && btxt[a] == btxt[a - 1] && (!built[a].ported || built[a].ct != built[a - 1].ct || built[a].nat != built[a - 1].nat));
+        let inv_of = |i: usize| {
+            !built[i].meso
+                && built[i]
+                    .stereo
+                    .iter()
+                    .find(|x| x.1 != 3)
+                    .map_or(false, |x| x.1 == 2)
+        };
+        let ttxt: Vec<String> = (0..nb)
+            .map(|i| {
+                let inv = inv_of(i);
+                built[i]
+                    .stereo
+                    .iter()
+                    .map(|&(n, p)| {
+                        let p = if inv && p != 3 { 3 - p } else { p };
+                        format!(
+                            "{n}{}",
+                            match p {
+                                1 => '-',
+                                2 => '+',
+                                _ => '?',
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect();
+        let btxt: Vec<String> = (0..nb)
+            .map(|i| {
+                built[i]
+                    .bstereo
+                    .iter()
+                    .map(|&(h, l, p)| {
+                        format!(
+                            "{h}-{l}{}",
+                            match p {
+                                1 => '-',
+                                2 => '+',
+                                _ => '?',
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect();
+        let b_dup = (1..nb).any(|a| {
+            !btxt[a].is_empty()
+                && btxt[a] == btxt[a - 1]
+                && (!built[a].ported
+                    || built[a].ct != built[a - 1].ct
+                    || built[a].nat != built[a - 1].nat)
+        });
         if !b_dup {
             if btxt.iter().any(|x| !x.is_empty()) {
                 s.push_str("/b");
@@ -268,7 +423,11 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
                     while k < nb && !btxt[j].is_empty() && btxt[k] == btxt[j] {
                         k += 1;
                     }
-                    parts.push(if k - j > 1 { format!("{}*{}", k - j, btxt[j]) } else { btxt[j].clone() });
+                    parts.push(if k - j > 1 {
+                        format!("{}*{}", k - j, btxt[j])
+                    } else {
+                        btxt[j].clone()
+                    });
                     j = k;
                 }
                 s.push_str(&parts.join(";"));
@@ -285,46 +444,112 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
                     } else {
                         let mut k = j;
                         while k < nb && ttxt[k] == ttxt[j] {
-                            m.push(if built[k].meso { '.' } else if inv_of(k) { '1' } else { '0' });
+                            m.push(if built[k].meso {
+                                '.'
+                            } else if inv_of(k) {
+                                '1'
+                            } else {
+                                '0'
+                            });
                             k += 1;
                         }
-                        parts.push(if k - j > 1 { format!("{}*{}", k - j, ttxt[j]) } else { ttxt[j].clone() });
+                        parts.push(if k - j > 1 {
+                            format!("{}*{}", k - j, ttxt[j])
+                        } else {
+                            ttxt[j].clone()
+                        });
                         j = k;
                     }
                 }
                 s.push_str("/t");
                 s.push_str(&parts.join(";"));
-                if !(0..nb).filter(|&i| !ttxt[i].is_empty()).all(|i| built[i].meso) {
+                if !(0..nb)
+                    .filter(|&i| !ttxt[i].is_empty())
+                    .all(|i| built[i].meso)
+                {
                     s.push_str("/m");
                     s.push_str(&m);
                     s.push_str("/s1");
                 }
             }
-            s.push_str(&iso_sfx); return Ok(s);
+            s.push_str(&iso_sfx);
+            return Ok(s);
         }
     }
-    if sc.len() > 1 || (sc.len() == 1 && built.len() > 1 && (0..built.len()).any(|j| j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat)) {
+    if sc.len() > 1
+        || (sc.len() == 1
+            && built.len() > 1
+            && (0..built.len()).any(|j| {
+                j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat
+            }))
+    {
         return Err(Unsupported::Stereo);
     }
     // the isotopic stereo layer follows `/i` (and `/h`); each part only where it differs from the main layer
     let isc: Vec<usize> = (0..built.len()).filter(|&i| built[i].ilayer).collect();
     if !isc.is_empty() {
-        if isc.len() > 1 || (!sc.is_empty() && built.len() > 1) || (0..built.len()).any(|j| j != isc[0] && built[j].ct == built[isc[0]].ct && built[j].nat == built[isc[0]].nat) {
+        if isc.len() > 1
+            || (!sc.is_empty() && built.len() > 1)
+            || (0..built.len()).any(|j| {
+                j != isc[0] && built[j].ct == built[isc[0]].ct && built[j].nat == built[isc[0]].nat
+            })
+        {
             return Err(Unsupported::Isotopes);
         }
         let i = isc[0];
-        let at = |v: &str| -> String { (0..built.len()).map(|j| if j == i { v.to_string() } else { String::new() }).collect::<Vec<_>>().join(";") };
+        let at = |v: &str| -> String {
+            (0..built.len())
+                .map(|j| if j == i { v.to_string() } else { String::new() })
+                .collect::<Vec<_>>()
+                .join(";")
+        };
         let c = &built[i];
         if !c.ibstereo.is_empty() && c.ibstereo != c.bstereo {
-            let txt: Vec<String> = c.ibstereo.iter().map(|&(h, l, p)| format!("{h}-{l}{}", match p { 1 => '-', 2 => '+', _ => '?' })).collect();
+            let txt: Vec<String> = c
+                .ibstereo
+                .iter()
+                .map(|&(h, l, p)| {
+                    format!(
+                        "{h}-{l}{}",
+                        match p {
+                            1 => '-',
+                            2 => '+',
+                            _ => '?',
+                        }
+                    )
+                })
+                .collect();
             iso_sfx.push_str("/b");
             iso_sfx.push_str(&at(&txt.join(",")));
         }
         if !c.istereo.is_empty() {
             let inverted = c.iinv;
-            let printed = |t: &[(u16, i8)], inv: bool| -> Vec<(u16, i8)> { t.iter().map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p })).collect() };
-            if printed(&c.istereo, inverted) != printed(&c.stereo, c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2)) {
-                let txt: Vec<String> = c.istereo.iter().map(|&(n, p)| { let p = if inverted && p != 3 { 3 - p } else { p }; format!("{n}{}", match p { 1 => '-', 2 => '+', _ => '?' }) }).collect();
+            let printed = |t: &[(u16, i8)], inv: bool| -> Vec<(u16, i8)> {
+                t.iter()
+                    .map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p }))
+                    .collect()
+            };
+            if printed(&c.istereo, inverted)
+                != printed(
+                    &c.stereo,
+                    c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2),
+                )
+            {
+                let txt: Vec<String> = c
+                    .istereo
+                    .iter()
+                    .map(|&(n, p)| {
+                        let p = if inverted && p != 3 { 3 - p } else { p };
+                        format!(
+                            "{n}{}",
+                            match p {
+                                1 => '-',
+                                2 => '+',
+                                _ => '?',
+                            }
+                        )
+                    })
+                    .collect();
                 iso_sfx.push_str("/t");
                 iso_sfx.push_str(&at(&txt.join(",")));
             }
@@ -332,7 +557,19 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
             let main_inv = c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
             // `/m` is repeated only where the mirror state differs from the main layer's
             if !main_t || inverted != main_inv {
-                let ms: Vec<&str> = (0..built.len()).map(|j| if j == i { if inverted { "1" } else { "0" } } else { "" }).collect();
+                let ms: Vec<&str> = (0..built.len())
+                    .map(|j| {
+                        if j == i {
+                            if inverted {
+                                "1"
+                            } else {
+                                "0"
+                            }
+                        } else {
+                            ""
+                        }
+                    })
+                    .collect();
                 iso_sfx.push_str("/m");
                 iso_sfx.push_str(&ms.join("."));
             }
@@ -346,13 +583,29 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
     if let Some(&i) = sc.first() {
         let st = &built[i].stereo;
         if !built[i].bstereo.is_empty() {
-            let txt: Vec<String> = built[i].bstereo.iter().map(|&(h, l, p)| format!("{h}-{l}{}", match p { 1 => '-', 2 => '+', _ => '?' })).collect();
+            let txt: Vec<String> = built[i]
+                .bstereo
+                .iter()
+                .map(|&(h, l, p)| {
+                    format!(
+                        "{h}-{l}{}",
+                        match p {
+                            1 => '-',
+                            2 => '+',
+                            _ => '?',
+                        }
+                    )
+                })
+                .collect();
             s.push_str("/b");
-            let parts: Vec<String> = (0..built.len()).map(|j| if j == i { txt.join(",") } else { String::new() }).collect();
+            let parts: Vec<String> = (0..built.len())
+                .map(|j| if j == i { txt.join(",") } else { String::new() })
+                .collect();
             s.push_str(&parts.join(";"));
         }
         if st.is_empty() {
-            s.push_str(&iso_sfx); return Ok(s);
+            s.push_str(&iso_sfx);
+            return Ok(s);
         }
         let meso_out = built[i].meso;
         let inverted = st.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
@@ -360,14 +613,35 @@ fn write_inchi(mut built: Vec<Component>, p_total: i32, het_any: bool, het_tot: 
             .iter()
             .map(|&(n, p)| {
                 let p = if inverted && p != 3 { 3 - p } else { p };
-                format!("{n}{}", match p { 1 => '-', 2 => '+', _ => '?' })
+                format!(
+                    "{n}{}",
+                    match p {
+                        1 => '-',
+                        2 => '+',
+                        _ => '?',
+                    }
+                )
             })
             .collect();
-        let parts: Vec<String> = (0..built.len()).map(|j| if j == i { txt.join(",") } else { String::new() }).collect();
+        let parts: Vec<String> = (0..built.len())
+            .map(|j| if j == i { txt.join(",") } else { String::new() })
+            .collect();
         s.push_str("/t");
         s.push_str(&parts.join(";"));
         if !meso_out {
-            let ms: Vec<&str> = (0..built.len()).map(|j| if j == i { if inverted { "1" } else { "0" } } else { "" }).collect();
+            let ms: Vec<&str> = (0..built.len())
+                .map(|j| {
+                    if j == i {
+                        if inverted {
+                            "1"
+                        } else {
+                            "0"
+                        }
+                    } else {
+                        ""
+                    }
+                })
+                .collect();
             s.push_str("/m");
             s.push_str(&ms.join("."));
             s.push_str("/s1");
@@ -460,7 +734,11 @@ fn formula_items(f: &str) -> Vec<(String, i64)> {
 }
 
 /// `CompINChI2` restricted to what this subset can differ in.
-fn inverted_first(a: &Component, b: &Component, inv: &dyn Fn(&Component) -> bool) -> std::cmp::Ordering {
+fn inverted_first(
+    a: &Component,
+    b: &Component,
+    inv: &dyn Fn(&Component) -> bool,
+) -> std::cmp::Ordering {
     inv(b).cmp(&inv(a))
 }
 
@@ -516,20 +794,42 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     // identical structures: the one with the larger stereo descriptors first, those without stereo last (as printed,
     // that is after the inversion that makes the first defined parity `-`)
     let printed = |c: &Component| -> (Vec<(u16, u16, i8)>, Vec<(u16, i8)>) {
-        let inv = c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
-        (c.bstereo.iter().map(|&(h, l, p)| (h, l, p)).collect(), c.stereo.iter().map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p })).collect())
+        let inv = c
+            .stereo
+            .iter()
+            .find(|x| x.1 != 3)
+            .map_or(false, |x| x.1 == 2);
+        (
+            c.bstereo.iter().map(|&(h, l, p)| (h, l, p)).collect(),
+            c.stereo
+                .iter()
+                .map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p }))
+                .collect(),
+        )
     };
     let o = printed(b).cmp(&printed(a));
     if o != Equal {
         return o;
     }
     if a.charge != 0 && b.charge != 0 {
-        let inv = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
+        let inv = |c: &Component| {
+            c.stereo
+                .iter()
+                .find(|x| x.1 != 3)
+                .map_or(false, |x| x.1 == 2)
+        };
         return inverted_first(a, b, &inv).then(a.charge.cmp(&b.charge));
     }
     // mirror-image components: C lists the inverted one (/m1) first
-    let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).map_or(false, |x| x.1 == 2);
-    inverted(b).cmp(&inverted(a)).then((a.charge != 0).cmp(&(b.charge != 0)))
+    let inverted = |c: &Component| {
+        c.stereo
+            .iter()
+            .find(|x| x.1 != 3)
+            .map_or(false, |x| x.1 == 2)
+    };
+    inverted(b)
+        .cmp(&inverted(a))
+        .then((a.charge != 0).cmp(&(b.charge != 0)))
 }
 
 #[cfg(test)]
@@ -545,9 +845,19 @@ mod tests {
     }
 
     fn mol(atoms: &[&str], bonds: &[(usize, usize, u8)]) -> String {
-        let mut s = format!("t\n\n\n{:3}{:3}  0  0  0  0  0  0  0  0999 V2000\n", atoms.len(), bonds.len());
+        let mut s = format!(
+            "t\n\n\n{:3}{:3}  0  0  0  0  0  0  0  0999 V2000\n",
+            atoms.len(),
+            bonds.len()
+        );
         for (i, a) in atoms.iter().enumerate() {
-            s += &format!("{:10.4}{:10.4}{:10.4} {:<3} 0  0  0  0  0  0  0  0  0  0  0  0\n", i as f64, (i % 2) as f64, 0.0, a);
+            s += &format!(
+                "{:10.4}{:10.4}{:10.4} {:<3} 0  0  0  0  0  0  0  0  0  0  0  0\n",
+                i as f64,
+                (i % 2) as f64,
+                0.0,
+                a
+            );
         }
         for (a, b, t) in bonds {
             s += &format!("{:3}{:3}{:3}  0\n", a, b, t);
@@ -557,22 +867,47 @@ mod tests {
 
     #[test]
     fn ethanol_and_benzene() {
-        assert_eq!(inchi(&mol(&["C", "C", "O"], &[(1, 2, 1), (2, 3, 1)])).unwrap(), "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3");
-        let ring: Vec<(usize, usize, u8)> = (1..=6).map(|i| (i, i % 6 + 1, if i % 2 == 1 { 2 } else { 1 })).collect();
-        assert_eq!(inchi(&mol(&["C"; 6], &ring)).unwrap(), "InChI=1S/C6H6/c1-2-4-6-5-3-1/h1-6H");
+        assert_eq!(
+            inchi(&mol(&["C", "C", "O"], &[(1, 2, 1), (2, 3, 1)])).unwrap(),
+            "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"
+        );
+        let ring: Vec<(usize, usize, u8)> = (1..=6)
+            .map(|i| (i, i % 6 + 1, if i % 2 == 1 { 2 } else { 1 }))
+            .collect();
+        assert_eq!(
+            inchi(&mol(&["C"; 6], &ring)).unwrap(),
+            "InChI=1S/C6H6/c1-2-4-6-5-3-1/h1-6H"
+        );
     }
 
     #[test]
     fn single_atom_and_unsupported() {
         assert_eq!(inchi(&mol(&["Ar"], &[])).unwrap(), "InChI=1S/Ar");
-        assert_eq!(inchi(&mol(&["C", "C"], &[(1, 2, 9)])), Err(Unsupported::OddBond));
+        assert_eq!(
+            inchi(&mol(&["C", "C"], &[(1, 2, 9)])),
+            Err(Unsupported::OddBond)
+        );
     }
 
     #[test]
     fn mobile_h_groups() {
         // acetic acid, acetamide: 1,3 shift over a carbon centre
-        assert_eq!(inchi(&mol(&["C", "C", "O", "O"], &[(1, 2, 1), (2, 3, 2), (2, 4, 1)])).unwrap(), "InChI=1S/C2H4O2/c1-2(3)4/h1H3,(H,3,4)");
-        assert_eq!(inchi(&mol(&["C", "C", "O", "N"], &[(1, 2, 1), (2, 3, 2), (2, 4, 1)])).unwrap(), "InChI=1S/C2H5NO/c1-2(3)4/h1H3,(H2,3,4)");
+        assert_eq!(
+            inchi(&mol(
+                &["C", "C", "O", "O"],
+                &[(1, 2, 1), (2, 3, 2), (2, 4, 1)]
+            ))
+            .unwrap(),
+            "InChI=1S/C2H4O2/c1-2(3)4/h1H3,(H,3,4)"
+        );
+        assert_eq!(
+            inchi(&mol(
+                &["C", "C", "O", "N"],
+                &[(1, 2, 1), (2, 3, 2), (2, 4, 1)]
+            ))
+            .unwrap(),
+            "InChI=1S/C2H5NO/c1-2(3)4/h1H3,(H2,3,4)"
+        );
     }
 
     /// phenyl radical drawn with aromatic bonds: the answer must not depend on which atom carries the doublet
@@ -580,7 +915,8 @@ mod tests {
     fn aromatic_radical_in_any_position() {
         let ring: Vec<(usize, usize, u8)> = (1..=6).map(|i| (i, i % 6 + 1, 4)).collect();
         for at in 1..=6 {
-            let sdf = mol(&["C"; 6], &ring).replace("M  END", &format!("M  RAD  1{at:4}   2\nM  END"));
+            let sdf =
+                mol(&["C"; 6], &ring).replace("M  END", &format!("M  RAD  1{at:4}   2\nM  END"));
             assert_eq!(inchi(&sdf).unwrap(), "InChI=1S/C6H5/c1-2-4-6-5-3-1/h1-5H");
         }
     }
@@ -588,7 +924,18 @@ mod tests {
     /// two mobile-H groups of equal size, one numbered inside the other, not equivalent by symmetry
     #[test]
     fn nested_mobile_groups() {
-        let bonds = [(1, 2, 1), (1, 3, 1), (3, 4, 1), (4, 5, 1), (5, 6, 1), (5, 7, 2), (1, 8, 2)];
-        assert_eq!(inchi(&mol(&["C", "N", "S", "C", "C", "N", "O", "N"], &bonds)).unwrap(), "InChI=1S/C3H7N3OS/c4-2(7)1-8-3(5)6/h1H2,(H2,4,7)(H3,5,6)");
+        let bonds = [
+            (1, 2, 1),
+            (1, 3, 1),
+            (3, 4, 1),
+            (4, 5, 1),
+            (5, 6, 1),
+            (5, 7, 2),
+            (1, 8, 2),
+        ];
+        assert_eq!(
+            inchi(&mol(&["C", "N", "S", "C", "C", "N", "O", "N"], &bonds)).unwrap(),
+            "InChI=1S/C3H7N3OS/c4-2(7)1-8-3(5)6/h1H2,(H2,4,7)(H3,5,6)"
+        );
     }
 }

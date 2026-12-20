@@ -56,37 +56,96 @@ pub struct Outcome {
     pub lowered: Vec<(bool, usize, usize)>,
 }
 
-fn attempt(f: &Fixed, st: &State, start: Start, ring: bool, vab: u8, allene_inverted: bool) -> (i32, i32, Option<()>) {
+fn attempt(
+    f: &Fixed,
+    st: &State,
+    start: Start,
+    ring: bool,
+    vab: u8,
+    allene_inverted: bool,
+) -> (i32, i32, Option<()>) {
     let n = f.neighbor.len();
     let (cur, a, b, avoid) = match start {
         Start::Centre { cur, next1, next2 } => (cur, next1, next2, NO_ATOM),
-        Start::Bond { cur, prev, next1, next2 } => (cur, next1, next2, prev as u16),
+        Start::Bond {
+            cur,
+            prev,
+            next1,
+            next2,
+        } => (cur, next1, next2, prev as u16),
     };
     let mut inv = if allene_inverted { -1 } else { 0 };
-    let base = Paths { neighbor: f.neighbor, stereo_atom_parity: &st.sap, parity: &st.parity, bonds: &st.bonds, ring_system: f.ring_system, nl: f.nl, symm: f.symm, nl2: f.nl, symm2: f.symm };
+    let base = Paths {
+        neighbor: f.neighbor,
+        stereo_atom_parity: &st.sap,
+        parity: &st.parity,
+        bonds: &st.bonds,
+        ring_system: f.ring_system,
+        nl: f.nl,
+        symm: f.symm,
+        nl2: f.nl,
+        symm2: f.symm,
+    };
     let mut v = Visit::new(n);
     v.visited1[cur] = cur as u16 + 1;
     v.visited2[cur] = cur as u16 + 1;
     v.order1[cur] = 1;
     v.order2[cur] = 1;
     v.length = 1;
-    let ib = if let Start::Bond { prev, .. } = start { Some(prev) } else { None };
+    let ib = if let Start::Bond { prev, .. } = start {
+        Some(prev)
+    } else {
+        None
+    };
     let tie_result;
     let ret1 = if ring {
         match break_neighbors_tie(f.neighbor, f.symm, f.canon, cur, ib, a as usize, b as usize) {
             Ok(Some(tie)) => {
                 tie_result = Some(tie);
                 let t = tie_result.as_ref().unwrap();
-                let p = Paths { nl: &t.nl1, symm: &t.rank1, nl2: &t.nl2, symm2: &t.rank2, neighbor: base.neighbor, stereo_atom_parity: base.stereo_atom_parity, parity: base.parity, bonds: base.bonds, ring_system: base.ring_system };
-                p.create_check(&mut v, cur as u16, a, cur as u16, b, [cur as u16, avoid], &mut inv)
+                let p = Paths {
+                    nl: &t.nl1,
+                    symm: &t.rank1,
+                    nl2: &t.nl2,
+                    symm2: &t.rank2,
+                    neighbor: base.neighbor,
+                    stereo_atom_parity: base.stereo_atom_parity,
+                    parity: base.parity,
+                    bonds: base.bonds,
+                    ring_system: base.ring_system,
+                };
+                p.create_check(
+                    &mut v,
+                    cur as u16,
+                    a,
+                    cur as u16,
+                    b,
+                    [cur as u16, avoid],
+                    &mut inv,
+                )
             }
             Ok(None) => return (0, 0, None),
             Err(()) => return (-1, 0, None),
         }
     } else {
-        base.create_check(&mut v, cur as u16, a, cur as u16, b, [cur as u16, avoid], &mut inv)
+        base.create_check(
+            &mut v,
+            cur as u16,
+            a,
+            cur as u16,
+            b,
+            [cur as u16, avoid],
+            &mut inv,
+        )
     };
-    let table = Table { centres: &st.ctc, bonds: &st.ctd, canon: f.canon, symm: f.symm, num_h: f.num_h, geometry: Geometry { z_prod: &st.z_prod } };
+    let table = Table {
+        centres: &st.ctc,
+        bonds: &st.ctd,
+        canon: f.canon,
+        symm: f.symm,
+        num_h: f.num_h,
+        geometry: Geometry { z_prod: &st.z_prod },
+    };
     let ret2 = identical(&base, &table, &v, start, ring, vab, inv);
     (ret1, ret2, Some(()))
 }
@@ -142,8 +201,24 @@ fn bond_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result<i
                     n1 += 1;
                     continue;
                 }
-                let allene = ring_mode && (bp >> 3) & 1 == 1 && (bp & 7) == CALC && f.ring_system[i1] == f.ring_system[opposite] && f.neighbor[opposite].len() == 3;
-                let (ret1, ret2, ran) = attempt(f, st, Start::Bond { cur: i1, prev: opposite, next1: neigh[0], next2: neigh[1] }, ring_mode, vab, allene);
+                let allene = ring_mode
+                    && (bp >> 3) & 1 == 1
+                    && (bp & 7) == CALC
+                    && f.ring_system[i1] == f.ring_system[opposite]
+                    && f.neighbor[opposite].len() == 3;
+                let (ret1, ret2, ran) = attempt(
+                    f,
+                    st,
+                    Start::Bond {
+                        cur: i1,
+                        prev: opposite,
+                        next1: neigh[0],
+                        next2: neigh[1],
+                    },
+                    ring_mode,
+                    vab,
+                    allene,
+                );
                 if ran.is_none() {
                     // `BreakNeighborsTie` returned <= 0
                     if ret_failed > ret1 {
@@ -157,24 +232,42 @@ fn bond_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result<i
                         let max = f.canon[i1].max(f.canon[opposite]);
                         let min = f.canon[i1].min(f.canon[opposite]);
                         if ret2 & (NOT_WELL_DEF_UNKN | NOT_WELL_DEF_UNDF) != 0 {
-                            let new_parity = if ret2 & NOT_WELL_DEF_UNKN != 0 { vab } else { 4 };
+                            let new_parity = if ret2 & NOT_WELL_DEF_UNKN != 0 {
+                                vab
+                            } else {
+                                4
+                            };
                             if (ill_def(bp) && (bp & 7) > new_parity) || (bp & 7) == CALC {
                                 // `SetOneStereoBondIllDefParity`: both ends
-                                let Some(k2) = st.bonds[opposite].iter().position(|b| b.0 as usize == i1) else { return Err(STEREOBOND_ERROR) };
+                                let Some(k2) =
+                                    st.bonds[opposite].iter().position(|b| b.0 as usize == i1)
+                                else {
+                                    return Err(STEREOBOND_ERROR);
+                                };
                                 for (a, k) in [(opposite, k2), (i1, n1)] {
                                     st.bonds[a][k].1 = (st.bonds[a][k].1 & !7) | new_parity;
                                     st.parity[a] = new_parity;
                                 }
-                                let Some(e) = st.ctd.iter_mut().find(|e| e.0 == max && e.1 == min) else { return Err(STEREOCOUNT_ERR) };
+                                let Some(e) = st.ctd.iter_mut().find(|e| e.0 == max && e.1 == min)
+                                else {
+                                    return Err(STEREOCOUNT_ERR);
+                                };
                                 e.2 = new_parity;
                                 out.lowered.push((true, i1, opposite));
                                 ret += 1;
                             }
                         } else {
-                            let Some(k2) = st.bonds[opposite].iter().position(|b| b.0 as usize == i1) else { return Err(STEREOBOND_ERROR) };
+                            let Some(k2) =
+                                st.bonds[opposite].iter().position(|b| b.0 as usize == i1)
+                            else {
+                                return Err(STEREOBOND_ERROR);
+                            };
                             remove_half_bond(st, opposite, k2);
                             remove_half_bond(st, i1, n1);
-                            let Some(pos) = st.ctd.iter().position(|e| e.0 == max && e.1 == min) else { return Err(STEREOCOUNT_ERR) };
+                            let Some(pos) = st.ctd.iter().position(|e| e.0 == max && e.1 == min)
+                            else {
+                                return Err(STEREOCOUNT_ERR);
+                            };
                             st.ctd.remove(pos);
                             out.removed.push((true, i1, opposite));
                             ret += 1;
@@ -185,7 +278,13 @@ fn bond_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result<i
                     // a failed attempt (`ret2 <= 0`) with an error code
                     else {
                         if ret_failed == 0 {
-                            ret_failed = if ret1 < 0 { ret1 } else if ret2 < 0 { ret2 } else { 0 };
+                            ret_failed = if ret1 < 0 {
+                                ret1
+                            } else if ret2 < 0 {
+                                ret2
+                            } else {
+                                0
+                            };
                         }
                         if !returned_error(ret_failed) {
                             if returned_error(ret1) {
@@ -238,7 +337,8 @@ fn centre_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result
                     if f.symm[neigh[j] as usize] != f.symm[neigh[k] as usize] {
                         continue;
                     }
-                    let b_ring = f.ring_system[neigh[j] as usize] == f.ring_system[neigh[k] as usize];
+                    let b_ring =
+                        f.ring_system[neigh[j] as usize] == f.ring_system[neigh[k] as usize];
                     if !ring_mode && b_ring {
                         num_eq_ring += 1;
                         continue;
@@ -246,7 +346,18 @@ fn centre_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result
                     if ring_mode && !b_ring {
                         continue;
                     }
-                    let (ret1, ret2, ran) = attempt(f, st, Start::Centre { cur: i, next1: neigh[j], next2: neigh[k] }, ring_mode, vab, false);
+                    let (ret1, ret2, ran) = attempt(
+                        f,
+                        st,
+                        Start::Centre {
+                            cur: i,
+                            next1: neigh[j],
+                            next2: neigh[k],
+                        },
+                        ring_mode,
+                        vab,
+                        false,
+                    );
                     if ran.is_none() {
                         if ret_failed > ret1 {
                             ret_failed = ret1;
@@ -257,11 +368,19 @@ fn centre_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result
                         if ret2 > 0 {
                             let canon = f.canon[i];
                             if ret2 & (NOT_WELL_DEF_UNKN | NOT_WELL_DEF_UNDF) != 0 {
-                                let new_parity = if ret2 & NOT_WELL_DEF_UNKN != 0 { vab } else { 4 };
-                                if (ill_def(st.sap[i]) && (st.sap[i] & 7) > new_parity) || (st.sap[i] & 7) == CALC {
+                                let new_parity = if ret2 & NOT_WELL_DEF_UNKN != 0 {
+                                    vab
+                                } else {
+                                    4
+                                };
+                                if (ill_def(st.sap[i]) && (st.sap[i] & 7) > new_parity)
+                                    || (st.sap[i] & 7) == CALC
+                                {
                                     st.sap[i] = (st.sap[i] ^ (st.sap[i] & 7)) | new_parity;
                                     st.parity[i] = new_parity;
-                                    let Some(e) = st.ctc.iter_mut().find(|e| e.0 == canon) else { return Err(STEREOCOUNT_ERR) };
+                                    let Some(e) = st.ctc.iter_mut().find(|e| e.0 == canon) else {
+                                        return Err(STEREOCOUNT_ERR);
+                                    };
                                     e.1 = new_parity;
                                     out.lowered.push((false, i, 0));
                                     ret += 1;
@@ -276,14 +395,22 @@ fn centre_sweep(f: &Fixed, st: &mut State, out: &mut Outcome, vab: u8) -> Result
                                 }
                                 st.parity[i] = 0;
                                 st.sap[i] = 0;
-                                let Some(pos) = st.ctc.iter().position(|e| e.0 == canon) else { return Err(STEREOCOUNT_ERR) };
+                                let Some(pos) = st.ctc.iter().position(|e| e.0 == canon) else {
+                                    return Err(STEREOCOUNT_ERR);
+                                };
                                 st.ctc.remove(pos);
                                 out.removed.push((false, i, 0));
                                 ret += 1;
                             }
                         } else {
                             if ret_failed == 0 {
-                                ret_failed = if ret1 < 0 { ret1 } else if ret2 < 0 { ret2 } else { 0 };
+                                ret_failed = if ret1 < 0 {
+                                    ret1
+                                } else if ret2 < 0 {
+                                    ret2
+                                } else {
+                                    0
+                                };
                             }
                             if !returned_error(ret_failed) {
                                 if returned_error(ret1) {
@@ -315,7 +442,11 @@ pub fn remove_calculated_non_stereo(f: &Fixed, st: &mut State, vab: u8) -> Resul
     loop {
         let mut removed = 0;
         for bonds in [true, false] {
-            let r = if bonds { bond_sweep(f, st, &mut out, vab)? } else { centre_sweep(f, st, &mut out, vab)? };
+            let r = if bonds {
+                bond_sweep(f, st, &mut out, vab)?
+            } else {
+                centre_sweep(f, st, &mut out, vab)?
+            };
             removed += if r < 0 { -(r + 1) } else { r };
         }
         if removed == 0 {

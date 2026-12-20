@@ -59,7 +59,10 @@ impl Mol<'_> {
 
     /// `num_of_H`: implicit plus terminal explicit H
     pub(crate) fn num_of_h(&self, i: usize) -> i32 {
-        numh(&self.0[i]) + (0..self.val(i)).filter(|&k| self.val(self.nb(i, k)) == 1 && self.0[self.nb(i, k)].el_number == H).count() as i32
+        numh(&self.0[i])
+            + (0..self.val(i))
+                .filter(|&k| self.val(self.nb(i, k)) == 1 && self.0[self.nb(i, k)].el_number == H)
+                .count() as i32
     }
 
     /// The bonds to metals that account for the excess over the standard valence: (number, summed order),
@@ -82,7 +85,11 @@ impl Mol<'_> {
                 valence += bond(a, k) as i32;
             }
         }
-        let accepted = if total > std { total - valence == std } else { valence == 1 };
+        let accepted = if total > std {
+            total - valence == std
+        } else {
+            valence == 1
+        };
         accepted.then_some((count, valence))
     }
 
@@ -104,7 +111,11 @@ impl Mol<'_> {
     /// terminal =O (or O at O+) of the S(VI)/S(VIII) rules
     fn oxo(&self, n: usize) -> bool {
         let a = &self.0[n];
-        (a.charge == 0 || (a.charge == 1 && self.val(n) == 2)) && a.radical == 0 && self.num_of_h(n) == 0 && group(a.el_number) == O && self.num_bonds(n) == 1
+        (a.charge == 0 || (a.charge == 1 && self.val(n) == 2))
+            && a.radical == 0
+            && self.num_of_h(n) == 0
+            && group(a.el_number) == O
+            && self.num_bonds(n) == 1
     }
 }
 
@@ -169,23 +180,37 @@ fn pentavalent_n(bns: &mut Bns, m: &Mol, i: usize) {
     let a = &m.0[i];
     match m.num_bonds(i) {
         2 => {
-            let Some(i1) = m.other_neighbor(i, &[]) else { return };
+            let Some(i1) = m.other_neighbor(i, &[]) else {
+                return;
+            };
             let n1 = m.nb(i, i1);
-            let Some(i2) = m.other_neighbor(i, &[n1]) else { return };
+            let Some(i2) = m.other_neighbor(i, &[n1]) else {
+                return;
+            };
             let n2 = m.nb(i, i2);
             forbid(bns, i, i1);
             forbid(bns, i, i2);
             let n3 = if bond(a, i1) == DOUBLE { n1 } else { n2 };
-            if numh(&m.0[n3]) == 0 && m.num_bonds(n3) == 2 && m.bonds_valence(n3) == 3 && group(m.0[n3].el_number) == N {
+            if numh(&m.0[n3]) == 0
+                && m.num_bonds(n3) == 2
+                && m.bonds_valence(n3) == 3
+                && group(m.0[n3].el_number) == N
+            {
                 if let Some(k) = m.other_neighbor(n3, &[i]) {
                     forbid(bns, n3, k);
                 }
             }
         }
         3 => {
-            let Some(j0) = m.other_neighbor(i, &[]) else { return };
-            let Some(j1) = m.other_neighbor(i, &[m.nb(i, j0)]) else { return };
-            let Some(j2) = m.other_neighbor(i, &[m.nb(i, j0), m.nb(i, j1)]) else { return };
+            let Some(j0) = m.other_neighbor(i, &[]) else {
+                return;
+            };
+            let Some(j1) = m.other_neighbor(i, &[m.nb(i, j0)]) else {
+                return;
+            };
+            let Some(j2) = m.other_neighbor(i, &[m.nb(i, j0), m.nb(i, j1)]) else {
+                return;
+            };
             let (mut num_o, mut num_n, mut k_o, mut k_n) = (0, 0, 0, 0);
             for j in [j0, j1, j2] {
                 let n = m.nb(i, j);
@@ -208,11 +233,20 @@ fn pentavalent_n(bns: &mut Bns, m: &Mol, i: usize) {
             }
         }
         4 => {
-            let doubles: Vec<usize> = (0..m.val(i)).filter(|&k| bond(a, k) == DOUBLE && !m.metal(m.nb(i, k)) && group(m.0[m.nb(i, k)].el_number) == N).collect();
+            let doubles: Vec<usize> = (0..m.val(i))
+                .filter(|&k| {
+                    bond(a, k) == DOUBLE
+                        && !m.metal(m.nb(i, k))
+                        && group(m.0[m.nb(i, k)].el_number) == N
+                })
+                .collect();
             let &[i2] = doubles.as_slice() else { return };
             let n2 = m.nb(i, i2);
             if numh(&m.0[n2]) == 0 && m.num_bonds(n2) == 2 && m.bonds_valence(n2) == 3 {
-                if let Some(i3) = m.other_neighbor(n2, &[i]).filter(|&k| bond(&m.0[n2], k) == SINGLE) {
+                if let Some(i3) = m
+                    .other_neighbor(n2, &[i])
+                    .filter(|&k| bond(&m.0[n2], k) == SINGLE)
+                {
                     forbid(bns, n2, i3);
                     forbid(bns, i, i2);
                 }
@@ -235,7 +269,11 @@ fn tetravalent_s(bns: &mut Bns, m: &Mol, i: usize) {
             num_double += 1;
             (n2, i2) = (n, k);
             num_o += (group(m.0[n].el_number) == O) as i32;
-        } else if bond(a, k) == SINGLE && m.num_bonds(n) == 1 && m.bonds_valence(n) == 1 && group(m.0[n].el_number) == O {
+        } else if bond(a, k) == SINGLE
+            && m.num_bonds(n) == 1
+            && m.bonds_valence(n) == 1
+            && group(m.0[n].el_number) == O
+        {
             if m.0[n].charge == 0 {
                 num_oh += 1;
             } else {
@@ -260,7 +298,10 @@ fn tetravalent_s(bns: &mut Bns, m: &Mol, i: usize) {
     if group(el2) == N {
         for k in 0..m.val(i) {
             let n = m.nb(i, k);
-            if bond(a, k) == SINGLE && (numh(&m.0[n]) != 0 || m.0[n].charge == -1) && m.0[n].el_number == el2 {
+            if bond(a, k) == SINGLE
+                && (numh(&m.0[n]) != 0 || m.0[n].charge == -1)
+                && m.0[n].el_number == el2
+            {
                 n3 = n;
                 found += 1;
             }
@@ -300,7 +341,12 @@ fn hexavalent_s(bns: &mut Bns, m: &Mol, i: usize, double_o: i32) {
         let single = bond(a, k) == SINGLE;
         let h = m.num_of_h(n);
         let charge = m.0[n].charge;
-        if single && m.num_bonds(n) == 1 && group(m.0[n].el_number) == O && h <= 1 && ((charge == 0 && h == 1) || (charge == -1 && h == 0)) {
+        if single
+            && m.num_bonds(n) == 1
+            && group(m.0[n].el_number) == O
+            && h <= 1
+            && ((charge == 0 && h == 1) || (charge == -1 && h == 0))
+        {
             num_oh += 1;
         } else if single && m.num_bonds(n) > 1 {
             chain.push(k);
@@ -310,7 +356,11 @@ fn hexavalent_s(bns: &mut Bns, m: &Mol, i: usize, double_o: i32) {
             num_other += 1;
         }
     }
-    if num_double == num_o && num_o == double_o && num_oh + chain.len() as i32 + num_x == 2 && num_other == 0 {
+    if num_double == num_o
+        && num_o == double_o
+        && num_oh + chain.len() as i32 + num_x == 2
+        && num_other == 0
+    {
         for k in chain {
             forbid(bns, i, k);
         }

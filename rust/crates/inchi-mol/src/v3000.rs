@@ -48,7 +48,9 @@ impl<'a> Cur<'a> {
 
 /// `read_upto_delim`: returns (token, n); n = -1 on error (NULL cursor or token too long).
 fn read_upto_delim(cur: &mut Cur<'_>, maxlen: usize, delims: &[u8]) -> (Vec<u8>, i32) {
-    let Some(start) = cur.pos else { return (Vec::new(), -1) };
+    let Some(start) = cur.pos else {
+        return (Vec::new(), -1);
+    };
     let mut i = 0;
     while cur.at(start + i) != 0 && is_space(cur.at(start + i)) {
         i += 1;
@@ -62,7 +64,11 @@ fn read_upto_delim(cur: &mut Cur<'_>, maxlen: usize, delims: &[u8]) -> (Vec<u8>,
         return (Vec::new(), -1);
     }
     let field = cur.s[p.min(cur.s.len())..(p + n).min(cur.s.len())].to_vec();
-    cur.pos = if cur.at(p + n) == 0 { None } else { Some(p + n) };
+    cur.pos = if cur.at(p + n) == 0 {
+        None
+    } else {
+        Some(p + n)
+    };
     (field, n as i32)
 }
 
@@ -161,7 +167,9 @@ pub fn read_ctab_begin_and_counts(src: &mut LineSource<'_>, mol: &mut Molecule) 
     mol.chiral_flag = -1;
     mol.n_stext_entries = -1;
     mol.n_property_lines = 999;
-    let Some(line) = src.v3000_line() else { return 1 };
+    let Some(line) = src.v3000_line() else {
+        return 1;
+    };
     let mut cur = Cur::new(&line);
     let (first, _) = read_string(&mut cur);
     if first.as_deref() != Some(b"COUNTS") {
@@ -319,7 +327,11 @@ pub fn read_atoms(src: &mut LineSource<'_>, mol: &mut Molecule, mut err: i32) ->
                     } else {
                         let atw = inchi_data::atomic_mass(&atom.symbol);
                         let delta = x as i32 - atw;
-                        atom.mass_difference = if delta != 0 { delta as i8 } else { ZERO_ATW_DIFF };
+                        atom.mass_difference = if delta != 0 {
+                            delta as i8
+                        } else {
+                            ZERO_ATW_DIFF
+                        };
                     }
                 }
                 b"VAL" => {
@@ -330,7 +342,8 @@ pub fn read_atoms(src: &mut LineSource<'_>, mol: &mut Molecule, mut err: i32) ->
                         atom.valence = if x == -1 { 15 } else { x as i8 };
                     }
                 }
-                b"HCOUNT" | b"STBOX" | b"INVRET" | b"EXACHG" | b"SUBST" | b"UNSAT" | b"RBCNT" | b"ATTCHPT" | b"SEQID" => {
+                b"HCOUNT" | b"STBOX" | b"INVRET" | b"EXACHG" | b"SUBST" | b"UNSAT" | b"RBCNT"
+                | b"ATTCHPT" | b"SEQID" => {
                     let _ = read_int(&mut cur, Kind::Int);
                 }
                 b"RGROUPS" | b"ATTCHORD" | b"CLASS" => {
@@ -423,7 +436,12 @@ fn read_stereo_collection(cur: &mut Cur<'_>) -> Option<Vec<i32>> {
 }
 
 /// `MolfileV3000ReadBondsBlock`
-pub fn read_bonds(src: &mut LineSource<'_>, mol: &mut Molecule, bonds_alloc: bool, mut err: i32) -> i32 {
+pub fn read_bonds(
+    src: &mut LineSource<'_>,
+    mol: &mut Molecule,
+    bonds_alloc: bool,
+    mut err: i32,
+) -> i32 {
     if mol.n_bonds == 0 {
         return 0;
     }
@@ -473,8 +491,18 @@ pub fn read_bonds(src: &mut LineSource<'_>, mol: &mut Molecule, bonds_alloc: boo
             a2 = x as i16;
             failed = r < 0;
         }
-        let atnum1 = get_actual_atom_number(i32::from(a1), n_orig_at, &v.atom_index_orig, &v.atom_index_fin) as i16;
-        let atnum2 = get_actual_atom_number(i32::from(a2), n_orig_at, &v.atom_index_orig, &v.atom_index_fin) as i16;
+        let atnum1 = get_actual_atom_number(
+            i32::from(a1),
+            n_orig_at,
+            &v.atom_index_orig,
+            &v.atom_index_fin,
+        ) as i16;
+        let atnum2 = get_actual_atom_number(
+            i32::from(a2),
+            n_orig_at,
+            &v.atom_index_orig,
+            &v.atom_index_fin,
+        ) as i16;
         if atnum1 < 0 && atnum2 < 0 {
             failed = true;
         }
@@ -521,7 +549,12 @@ pub fn read_bonds(src: &mut LineSource<'_>, mol: &mut Molecule, bonds_alloc: boo
                             let nnum = list[2] as usize;
                             list[1] = i32::from(existent);
                             for item in list.iter_mut().take(nnum + 3).skip(3) {
-                                *item = get_actual_atom_number(*item, n_orig_at, &v.atom_index_orig, &v.atom_index_fin);
+                                *item = get_actual_atom_number(
+                                    *item,
+                                    n_orig_at,
+                                    &v.atom_index_orig,
+                                    &v.atom_index_fin,
+                                );
                             }
                             haptic_list = Some(list);
                             is_haptic = true;
@@ -551,7 +584,12 @@ pub fn read_bonds(src: &mut LineSource<'_>, mol: &mut Molecule, bonds_alloc: boo
         }
         let ii = v.n_non_haptic_bonds as usize;
         if ii < mol.bonds.len() {
-            mol.bonds[ii] = Bond { atnum1, atnum2, bond_type, bond_stereo: stereo };
+            mol.bonds[ii] = Bond {
+                atnum1,
+                atnum2,
+                bond_type,
+                bond_stereo: stereo,
+            };
         }
         v.n_non_haptic_bonds += 1;
     }
@@ -636,7 +674,12 @@ fn read_collections(src: &mut LineSource<'_>, mol: &mut Molecule) -> i32 {
                             // (sic) the C loop runs k = 2 .. nnum-1
                             let n_all = v.n_non_star_atoms + v.n_star_atoms;
                             for k in 2..nnum.min(list.len()) {
-                                list[k] = get_actual_atom_number(list[k], n_all, &v.atom_index_orig, &v.atom_index_fin);
+                                list[k] = get_actual_atom_number(
+                                    list[k],
+                                    n_all,
+                                    &v.atom_index_orig,
+                                    &v.atom_index_fin,
+                                );
                             }
                             match kind {
                                 1 => v.steabs.push(list),

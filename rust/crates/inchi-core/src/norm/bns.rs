@@ -81,9 +81,24 @@ impl Bns {
     pub(super) fn add_vertex(&mut self, v: usize, cap: i32) -> i32 {
         let (new_vertex, new_edge) = (self.vert.len(), self.edge.len());
         let ord = self.vert[v].iedge.len();
-        self.edge.push(Edge { neighbor1: v, neighbor12: v ^ new_vertex, neigh_ord: [ord, 0], cap, cap0: cap, ..Edge::default() });
+        self.edge.push(Edge {
+            neighbor1: v,
+            neighbor12: v ^ new_vertex,
+            neigh_ord: [ord, 0],
+            cap,
+            cap0: cap,
+            ..Edge::default()
+        });
         self.vert[v].iedge.push(new_edge);
-        self.vert.push(Vertex { st_edge: StEdge { cap, cap0: cap, ..StEdge::default() }, typ: VERT_TEMP, iedge: vec![new_edge] });
+        self.vert.push(Vertex {
+            st_edge: StEdge {
+                cap,
+                cap0: cap,
+                ..StEdge::default()
+            },
+            typ: VERT_TEMP,
+            iedge: vec![new_edge],
+        });
         cap
     }
 
@@ -97,7 +112,11 @@ impl Bns {
                 if (v == v2 && !adjacent_donors) || self.vert[v].typ & VERT_ANY_GROUP != 0 {
                     continue;
                 }
-                self.edge[e].cap = self.vert[v].st_edge.cap.min(self.vert[v1].st_edge.cap).min(MAX_BOND_EDGE_CAP);
+                self.edge[e].cap = self.vert[v]
+                    .st_edge
+                    .cap
+                    .min(self.vert[v1].st_edge.cap)
+                    .min(MAX_BOND_EDGE_CAP);
             }
         }
         1
@@ -119,7 +138,8 @@ pub fn get_endpoint_valence(el: u8) -> i32 {
 
 /// `MAX_AT_FLOW`
 fn max_at_flow(a: &Atom) -> i32 {
-    let radical = (is_centerpoint_elem(a.el_number) || get_endpoint_valence(a.el_number) != 0) && a.radical == RADICAL_DOUBLET;
+    let radical = (is_centerpoint_elem(a.el_number) || get_endpoint_valence(a.el_number) != 0)
+        && a.radical == RADICAL_DOUBLET;
     a.chem_bonds_valence as i32 - a.neighbor.len() as i32 + radical as i32
 }
 
@@ -127,7 +147,11 @@ fn max_at_flow(a: &Atom) -> i32 {
 /// (the search decides them); returns the network and the number of such bonds.
 pub fn init(atoms: &mut [Atom]) -> (Bns, usize) {
     let num_atoms = atoms.len();
-    let mut bns = Bns { num_atoms, vert: vec![Vertex::default(); num_atoms], ..Bns::default() };
+    let mut bns = Bns {
+        num_atoms,
+        vert: vec![Vertex::default(); num_atoms],
+        ..Bns::default()
+    };
     for (i, v) in bns.vert.iter_mut().enumerate() {
         v.iedge = vec![usize::MAX; atoms[i].neighbor.len()];
     }
@@ -136,7 +160,11 @@ pub fn init(atoms: &mut [Atom]) -> (Bns, usize) {
         let mut st_flow = 0;
         for j in 0..atoms[i].neighbor.len() {
             let neigh = atoms[i].neighbor[j] as usize;
-            let k = atoms[neigh].neighbor.iter().position(|&n| n as usize == i).expect("symmetric neighbour lists");
+            let k = atoms[neigh]
+                .neighbor
+                .iter()
+                .position(|&n| n as usize == i)
+                .expect("symmetric neighbour lists");
             let mut bond_type = atoms[i].bond_type[j] & BOND_TYPE_MASK;
             let mark = atoms[i].bond_type[j] & !BOND_TYPE_MASK;
             if !(BOND_SINGLE..=BOND_TRIPLE).contains(&bond_type) {
@@ -151,10 +179,21 @@ pub fn init(atoms: &mut [Atom]) -> (Bns, usize) {
                     flow = 0;
                     AROM_BOND_EDGE_CAP
                 } else {
-                    max_at_flow(&atoms[i]).min(max_at_flow(&atoms[neigh])).min(MAX_BOND_EDGE_CAP)
+                    max_at_flow(&atoms[i])
+                        .min(max_at_flow(&atoms[neigh]))
+                        .min(MAX_BOND_EDGE_CAP)
                 };
                 let e = bns.edge.len();
-                bns.edge.push(Edge { neighbor1: i, neighbor12: i ^ neigh, neigh_ord: [j, k], flow, flow0: flow, cap, cap0: cap, ..Edge::default() });
+                bns.edge.push(Edge {
+                    neighbor1: i,
+                    neighbor12: i ^ neigh,
+                    neigh_ord: [j, k],
+                    flow,
+                    flow0: flow,
+                    cap,
+                    cap0: cap,
+                    ..Edge::default()
+                });
                 bns.vert[i].iedge[j] = e;
                 bns.vert[neigh].iedge[k] = e;
                 flow
@@ -165,7 +204,13 @@ pub fn init(atoms: &mut [Atom]) -> (Bns, usize) {
         }
         let cap = max_at_flow(&atoms[i]);
         let v = &mut bns.vert[i];
-        v.st_edge = StEdge { cap, cap0: cap, flow: st_flow, flow0: st_flow, ..StEdge::default() };
+        v.st_edge = StEdge {
+            cap,
+            cap0: cap,
+            flow: st_flow,
+            flow0: st_flow,
+            ..StEdge::default()
+        };
         v.typ = VERT_TYPE_ATOM;
         bns.tot_st_cap += cap;
         bns.tot_st_flow += st_flow;
@@ -179,16 +224,29 @@ mod tests {
     use super::*;
 
     fn atom(el: u8, cbv: i8, bonds: &[(u16, u8)]) -> Atom {
-        Atom { el_number: el, chem_bonds_valence: cbv, neighbor: bonds.iter().map(|b| b.0).collect(), bond_type: bonds.iter().map(|b| b.1).collect(), ..Atom::default() }
+        Atom {
+            el_number: el,
+            chem_bonds_valence: cbv,
+            neighbor: bonds.iter().map(|b| b.0).collect(),
+            bond_type: bonds.iter().map(|b| b.1).collect(),
+            ..Atom::default()
+        }
     }
 
     /// acetaldehyde C-C=O: one double bond, both its ends saturate their excess
     #[test]
     fn flows_of_a_carbonyl() {
-        let mut at = vec![atom(6, 1, &[(1, 1)]), atom(6, 3, &[(0, 1), (2, 2)]), atom(8, 2, &[(1, 2)])];
+        let mut at = vec![
+            atom(6, 1, &[(1, 1)]),
+            atom(6, 3, &[(0, 1), (2, 2)]),
+            atom(8, 2, &[(1, 2)]),
+        ];
         let (bns, changed) = init(&mut at);
         assert_eq!((changed, bns.num_bonds), (0, 2));
-        assert_eq!(bns.edge.iter().map(|e| (e.flow, e.cap)).collect::<Vec<_>>(), [(0, 0), (1, 1)]);
+        assert_eq!(
+            bns.edge.iter().map(|e| (e.flow, e.cap)).collect::<Vec<_>>(),
+            [(0, 0), (1, 1)]
+        );
         assert_eq!((bns.tot_st_flow, bns.tot_st_cap), (2, 2));
         assert_eq!(bns.edge[1].other(2), 1);
     }

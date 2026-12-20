@@ -39,7 +39,8 @@ pub fn adjust_flow(bns: &mut Bns, atoms: &mut [Atom]) -> bool {
     atoms.iter().zip(&surplus).all(|(a, before)| {
         before.map_or(true, |before| {
             let (valence, _, wrong) = bonds_valence(a);
-            !wrong && before - (a.chem_bonds_valence as i32 - valence + (a.radical == 2) as i32) == 1
+            !wrong
+                && before - (a.chem_bonds_valence as i32 - valence + (a.radical == 2) as i32) == 1
         })
     })
 }
@@ -121,7 +122,11 @@ pub(super) fn merged_bond_type(old: u8, mut flow1: i32, mut flow2: i32, no_stere
     let mut mark;
     match bond_type {
         SINGLE..=TRIPLE => {
-            let first = if no_stereo { (MARK_ALT12NS, ALT12NS) } else { (MARK_ALT12, ALTERN) };
+            let first = if no_stereo {
+                (MARK_ALT12NS, ALT12NS)
+            } else {
+                (MARK_ALT12, ALTERN)
+            };
             (mark, bond_type) = pair(first, (MARK_ALT13, ALT_13), (MARK_ALT23, ALT_23));
         }
         TAUTOM => mark = pair((MARK_ALT12NS, 0), (0, 0), (MARK_ALT23, 0)).0,
@@ -129,7 +134,9 @@ pub(super) fn merged_bond_type(old: u8, mut flow1: i32, mut flow2: i32, no_stere
             let mut new_type = bond_type;
             mark = old & MARK_MASK;
             match mark {
-                MARK_ALT12 if no_stereo && (flow1, flow2) == (0, 1) => (mark, new_type) = (MARK_ALT12NS, ALT12NS),
+                MARK_ALT12 if no_stereo && (flow1, flow2) == (0, 1) => {
+                    (mark, new_type) = (MARK_ALT12NS, ALT12NS)
+                }
                 MARK_ALT12 | MARK_ALT12NS => {
                     if flow1 == 2 || flow2 == 2 {
                         (mark, new_type) = (MARK_ALT123, ALT_123);
@@ -170,7 +177,9 @@ fn need_to_test(bond_type: u8, flow: i32, non_stereo_test: bool) -> bool {
         _ => &[],
     };
     // when looking for non-stereo bonds, a plain "1 or 2" mark does not settle the question
-    !known.iter().any(|&m| m == mark && !(non_stereo_test && m == MARK_ALT12))
+    !known
+        .iter()
+        .any(|&m| m == mark && !(non_stereo_test && m == MARK_ALT12))
 }
 
 /// `nMinFlow2Check`
@@ -179,14 +188,28 @@ fn min_flow(bns: &Bns, iedge: usize) -> i32 {
     if e.flow <= 0 {
         return 0;
     }
-    let spare = |v: usize| bns.vert[v].iedge.iter().filter(|&&i| i != iedge).map(|&i| bns.edge[i].cap - bns.edge[i].flow).sum::<i32>();
-    e.flow - spare(e.neighbor1).min(spare(e.other(e.neighbor1))).min(e.flow)
+    let spare = |v: usize| {
+        bns.vert[v]
+            .iedge
+            .iter()
+            .filter(|&&i| i != iedge)
+            .map(|&i| bns.edge[i].cap - bns.edge[i].flow)
+            .sum::<i32>()
+    };
+    e.flow
+        - spare(e.neighbor1)
+            .min(spare(e.other(e.neighbor1)))
+            .min(e.flow)
 }
 
 /// `bSetFlowToCheckOneBond`: take the bond out of the network with order `flow + 1` fixed. Returns the number of
 /// "dots" (unsatisfied valences) that the search has to pair up again and the edges touched, the bond first;
 /// `None` if that order is impossible.
-pub(super) fn set_flow_to_check(bns: &mut Bns, iedge: usize, flow: i32) -> Option<(i32, Vec<usize>)> {
+pub(super) fn set_flow_to_check(
+    bns: &mut Bns,
+    iedge: usize,
+    flow: i32,
+) -> Option<(i32, Vec<usize>)> {
     let e = &bns.edge[iedge];
     let (f12, v1, v2) = (e.flow, e.neighbor1, e.other(e.neighbor1));
     let mut touched = vec![iedge];
@@ -293,12 +316,18 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) -> usize {
                                 let edge = &bns.edge[e];
                                 let (v1, v2) = (edge.neighbor1, edge.other(edge.neighbor1));
                                 let new_flow = if e == touched[0] { test } else { edge.flow };
-                                v1 < atoms.len() && v2 < atoms.len() && new_flow != edge.flow0 && [v1, v2].iter().any(|&v| {
-                                    let st = &bns.vert[v].st_edge;
-                                    free(st.cap0, st.flow0) != free(st.cap, st.flow)
-                                })
+                                v1 < atoms.len()
+                                    && v2 < atoms.len()
+                                    && new_flow != edge.flow0
+                                    && [v1, v2].iter().any(|&v| {
+                                        let st = &bns.vert[v].st_edge;
+                                        free(st.cap0, st.flow0) != free(st.cap, st.flow)
+                                    })
                             });
-                        let radical_path = non_stereo_test && bns.vert.iter().any(|v| v.st_edge.pass != 0 && free(v.st_edge.cap0, v.st_edge.flow0));
+                        let radical_path = non_stereo_test
+                            && bns.vert.iter().any(|v| {
+                                v.st_edge.pass != 0 && free(v.st_edge.cap0, v.st_edge.flow0)
+                            });
                         for (e, edge) in bns.edge.iter().enumerate() {
                             if edge.pass == 0 {
                                 continue;
@@ -312,7 +341,16 @@ pub fn test_and_mark(bns: &mut Bns, atoms: &mut [Atom]) -> usize {
                                 continue;
                             }
                             let [k1, k2] = edge.neigh_ord;
-                            let t = merged_bond_type(atoms[v1].bond_type[k1], edge.flow0, new_flow, if touched.contains(&e) { radical_moves } else { radical_path });
+                            let t = merged_bond_type(
+                                atoms[v1].bond_type[k1],
+                                edge.flow0,
+                                new_flow,
+                                if touched.contains(&e) {
+                                    radical_moves
+                                } else {
+                                    radical_path
+                                },
+                            );
                             changes += (t != atoms[v1].bond_type[k1]) as usize;
                             atoms[v1].bond_type[k1] = t;
                             atoms[v2].bond_type[k2] = t;

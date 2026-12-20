@@ -1,7 +1,7 @@
 //! The InChI string of a structure: preparation and normaliser (`norm`), canonical numbering, stereo and layers.
 
-use crate::stereo::geom::{geometry, RemovedH};
 use super::{canon, layers, norm, renumber, write_inchi, Component, Unsupported, ORDER_CHECKS};
+use crate::stereo::geom::{geometry, RemovedH};
 use inchi_mol::InpAtom;
 use std::collections::BTreeMap;
 
@@ -23,7 +23,11 @@ pub(super) fn from_atoms(atoms: &[InpAtom]) -> Result<String, Option<Unsupported
         return Err(None);
     }
     // only single, double, triple and aromatic bonds are read as C reads them
-    if atoms.iter().any(|a| a.bond_type[..a.valence as usize].iter().any(|t| !(1..=4).contains(t))) {
+    if atoms.iter().any(|a| {
+        a.bond_type[..a.valence as usize]
+            .iter()
+            .any(|t| !(1..=4).contains(t))
+    }) {
         return Err(None);
     }
     let r = inchi_norm(atoms);
@@ -43,8 +47,12 @@ pub struct CanonicalTables {
 /// The connection table and the mobile-group table of one normalised component, for comparison with C's
 /// (`canon_replay`). The groups are laid out as C's `LinearCTTautomer`: per group (endpoints, H, charges,
 /// endpoint numbers), then 0.
-pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<CanonicalTables, Unsupported> {
-    let (c, symmetry) = std::panic::catch_unwind(|| component(atoms, info)).unwrap_or(Err(Unsupported::Tautomer))?;
+pub fn canonical_tables(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+) -> Result<CanonicalTables, Unsupported> {
+    let (c, symmetry) = std::panic::catch_unwind(|| component(atoms, info))
+        .unwrap_or(Err(Unsupported::Tautomer))?;
     let mut groups = Vec::new();
     let mut i = 1;
     while i < c.tvec.len() {
@@ -56,24 +64,45 @@ pub fn canonical_tables(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<C
     if !groups.is_empty() {
         groups.push(0);
     }
-    Ok(CanonicalTables { connections: c.ct, groups, symmetry })
+    Ok(CanonicalTables {
+        connections: c.ct,
+        groups,
+        symmetry,
+    })
 }
 
 /// The stereo descriptors of one normalised component, for comparison with C's (`stereo_replay`).
-pub fn canonical_stereo_of(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+pub fn canonical_stereo_of(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+    geometry: &crate::stereo::geom::Geometry,
+) -> Result<crate::canon_stereo::Stereo, Unsupported> {
     canonical_stereo_with(atoms, info, geometry, false)
 }
 
 /// The same for the isotopic layer: the numbering and the symmetry classes take the isotopes into account.
-pub fn canonical_stereo_of_iso(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+pub fn canonical_stereo_of_iso(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+    geometry: &crate::stereo::geom::Geometry,
+) -> Result<crate::canon_stereo::Stereo, Unsupported> {
     canonical_stereo_with(atoms, info, geometry, true)
 }
 
 /// Most equivalent numberings tried for the stereo layers before the structure is declined.
 const MAX_NUMBERINGS: usize = 200_000;
 
-fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: &crate::stereo::geom::Geometry, with_iso: bool) -> Result<crate::canon_stereo::Stereo, Unsupported> {
-    let iso_geometry = if with_iso { Some(geometry.isotopic()) } else { None };
+fn canonical_stereo_with(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+    geometry: &crate::stereo::geom::Geometry,
+    with_iso: bool,
+) -> Result<crate::canon_stereo::Stereo, Unsupported> {
+    let iso_geometry = if with_iso {
+        Some(geometry.isotopic())
+    } else {
+        None
+    };
     let geometry = iso_geometry.as_ref().unwrap_or(geometry);
     let checked = std::panic::catch_unwind(|| {
         let l = labelling_with(atoms, info, with_iso)?.0;
@@ -90,21 +119,33 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
         }
         // the ported removal chain at the first numbering, with C's convention for the symmetry ranks
         let canon = &identity;
-        let symm: Vec<u16> = (0..m).map(|i| (0..m).filter(|&j| class[j] == class[i]).map(|j| canon[j]).min().unwrap_or(0)).collect();
-        let (removed, chain) = match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
-            Ok(r) => {
-                let v = r.removed.clone();
-                let sizes = v
-                    .iter()
-                    .map(|&(bond, number)| {
-                        let atom = canon.iter().position(|&x| x as usize == number).unwrap_or(0);
-                        (bond, class.iter().filter(|&&x| x == class[atom]).count())
-                    })
-                    .collect();
-                (Some(r), Ok(sizes))
-            }
-            Err(e) => (None, Err(e)),
-        };
+        let symm: Vec<u16> = (0..m)
+            .map(|i| {
+                (0..m)
+                    .filter(|&j| class[j] == class[i])
+                    .map(|j| canon[j])
+                    .min()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let (removed, chain) =
+            match crate::stereo::chain::removals(atoms, geometry, canon, &symm, with_iso) {
+                Ok(r) => {
+                    let v = r.removed.clone();
+                    let sizes = v
+                        .iter()
+                        .map(|&(bond, number)| {
+                            let atom = canon
+                                .iter()
+                                .position(|&x| x as usize == number)
+                                .unwrap_or(0);
+                            (bond, class.iter().filter(|&&x| x == class[atom]).count())
+                        })
+                        .collect();
+                    (Some(r), Ok(sizes))
+                }
+                Err(e) => (None, Err(e)),
+            };
         // every numbering equivalent to the chosen one, as numbers per atom. Only the numbers of the atoms the stereo
         // code reads (the stereo atoms and their neighbourhood) matter, so numberings are enumerated as the orbit of
         // the tuple of positions of those atoms under the stabiliser generators: the same set of distinct rank vectors
@@ -115,7 +156,14 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
                 // the elements left after C's removal passes (those only are listed); without the chain, the drawn ones
                 let (p, has_bond) = match &removed {
                     // `parity` is the state after `UnmarkNonStereo` only: the centres the later passes remove are not listed either
-                    Some(r) => (if r.removed.contains(&(false, identity[i] as usize)) { 0 } else { r.parity[i] }, !r.far[i].is_empty()),
+                    Some(r) => (
+                        if r.removed.contains(&(false, identity[i] as usize)) {
+                            0
+                        } else {
+                            r.parity[i]
+                        },
+                        !r.far[i].is_empty(),
+                    ),
                     None => (geometry.parity[i], !geometry.bonds[i].is_empty()),
                 };
                 if p != 0 || has_bond {
@@ -124,7 +172,13 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
             }
             // `canon_stereo` reads the numbers of the element atoms and of their neighbours; a cumulene's middle atom lies
             // chain/2 bonds along the bond
-            let reach = 1 + geometry.bonds.iter().flatten().map(|b| (b.parity / 8) as usize / 2).max().unwrap_or(0);
+            let reach = 1 + geometry
+                .bonds
+                .iter()
+                .flatten()
+                .map(|b| (b.parity / 8) as usize / 2)
+                .max()
+                .unwrap_or(0);
             for _ in 0..reach {
                 let prev = near.clone();
                 for i in 0..m {
@@ -165,7 +219,13 @@ fn canonical_stereo_with(atoms: &[norm::Atom], info: &norm::NormInfo, geometry: 
                 rank
             })
             .collect();
-        let mut s = crate::canon_stereo::canonical_stereo(atoms, geometry, &class, &numberings, removed.as_ref());
+        let mut s = crate::canon_stereo::canonical_stereo(
+            atoms,
+            geometry,
+            &class,
+            &numberings,
+            removed.as_ref(),
+        );
         s.chain = chain;
         Ok(s)
     });
@@ -184,10 +244,15 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let mut built = Vec::new();
     let mut protons = 0;
     let mut het_tot = (0u32, 0u32);
-    let any_iso = atoms_in.iter().any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]);
+    let any_iso = atoms_in
+        .iter()
+        .any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]);
     let parts = norm::prep::prepare(atoms_in);
     // isolated isotopic H atoms (D, T) among other components: C's order of them is not ported (ext 155, 158)
-    if atoms_in.iter().any(|a| a.el_number == 1 && a.valence == 0 && a.iso_atw_diff != 0) {
+    if atoms_in
+        .iter()
+        .any(|a| a.el_number == 1 && a.valence == 0 && a.iso_atw_diff != 0)
+    {
         return iso_err(line!());
     }
     for mut atoms in parts {
@@ -223,26 +288,58 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let nothing = built.is_empty();
     let s = write_inchi(built, protons, het_tot != (0, 0), het_tot)?;
     // only protons: there is no formula layer to separate from `/p`
-    Ok(if nothing { s.replacen("//p", "/p", 1) } else { s })
+    Ok(if nothing {
+        s.replacen("//p", "/p", 1)
+    } else {
+        s
+    })
 }
 
 /// The `/b` and `/t` entries of one component from its drawing.
-fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(), Unsupported> {
+fn add_stereo(
+    c: &mut Component,
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+) -> Result<(), Unsupported> {
     let xyz: Vec<[f64; 3]> = atoms.iter().map(|a| a.xyz).collect();
     let removed: Vec<RemovedH> = atoms
         .iter()
         .enumerate()
         // the normaliser may have used up folded H for protons
-        .flat_map(|(i, a)| a.removed_h.iter().take(a.num_h.max(0) as usize).map(move |h| RemovedH { host: i as u16, stereo: h.stereo, isotope: h.isotope, xyz: h.xyz }))
+        .flat_map(|(i, a)| {
+            a.removed_h
+                .iter()
+                .take(a.num_h.max(0) as usize)
+                .map(move |h| RemovedH {
+                    host: i as u16,
+                    stereo: h.stereo,
+                    isotope: h.isotope,
+                    xyz: h.xyz,
+                })
+        })
         .collect();
     // C keeps the removed hydrogens of an atom in increasing isotopic shift order (H, 1H, D, T), whatever the input order
     let mut removed = removed;
     removed.sort_by_key(|h| (h.host, h.isotope));
     let drawn = geometry(atoms, &xyz, &removed);
-    let any = |p: &[u8], b: &[Vec<crate::stereo::geom::Bond>]| p.iter().any(|&x| x != 0) || b.iter().any(|l| !l.is_empty());
-    why!("WHY geometry parity {:?} bonds {:?} iso_parity {:?} iso_bonds {:?}", drawn.parity, drawn.bonds, drawn.iso_parity, drawn.iso_bonds);
+    let any = |p: &[u8], b: &[Vec<crate::stereo::geom::Bond>]| {
+        p.iter().any(|&x| x != 0) || b.iter().any(|l| !l.is_empty())
+    };
+    why!(
+        "WHY geometry parity {:?} bonds {:?} iso_parity {:?} iso_bonds {:?}",
+        drawn.parity,
+        drawn.bonds,
+        drawn.iso_parity,
+        drawn.iso_bonds
+    );
     // C's isotopic layer computes a bond parity from a poor dot product (the main layer says undefined): not understood yet
-    if !c.iso.is_empty() && drawn.iso_bonds.iter().flatten().any(|b| b.parity & 7 == 6 && b.z_prod.unsigned_abs() < 50) {
+    if !c.iso.is_empty()
+        && drawn
+            .iso_bonds
+            .iter()
+            .flatten()
+            .any(|b| b.parity & 7 == 6 && b.z_prod.unsigned_abs() < 50)
+    {
         return iso_err(line!());
     }
     let main_any = any(&drawn.parity, &drawn.bonds);
@@ -251,7 +348,9 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         return Ok(());
     }
     let bond_drops = |s: &crate::canon_stereo::Stereo| -> Vec<usize> {
-        let mut v: Vec<usize> = s.chain.as_ref().map_or(Vec::new(), |c| c.iter().filter(|d| d.0).map(|d| d.1).collect());
+        let mut v: Vec<usize> = s.chain.as_ref().map_or(Vec::new(), |c| {
+            c.iter().filter(|d| d.0).map(|d| d.1).collect()
+        });
         v.extend(s.dropped.iter().filter(|d| d.0).map(|d| d.1));
         v.sort_unstable();
         v
@@ -277,7 +376,11 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
         let first_plus = |t: &[(u16, i8)]| t.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
         let (inv_main, inv_iso) = (first_plus(&stereo), first_plus(&it));
         let same = ib == bstereo && it == stereo && (stereo.is_empty() || inv_main == inv_iso);
-        why!("WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?}", si.inverted_is_lower, si.other);
+        why!(
+            "WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?}",
+            si.inverted_is_lower,
+            si.other
+        );
         // meso layers: only the case where the isotopes change nothing (same tables, meso in both) is written
         if (im || meso) && !(same && im == meso) {
             return iso_err(line!());
@@ -299,21 +402,43 @@ fn add_stereo(c: &mut Component, atoms: &[norm::Atom], info: &norm::NormInfo) ->
 
 /// The stereo descriptors as `write_inchi` takes them: bonds, centres (parities already inverted where C's `/m` says
 /// so) and whether the component is meso.
-fn finish_stereo(s: &crate::canon_stereo::Stereo) -> Result<(Vec<(u16, u16, i8)>, Vec<(u16, i8)>, bool), Unsupported> {
+fn finish_stereo(
+    s: &crate::canon_stereo::Stereo,
+) -> Result<(Vec<(u16, u16, i8)>, Vec<(u16, i8)>, bool), Unsupported> {
     // where symmetry leaves an undefined parity, or drops only part of a set of equivalent elements, the result has
     // differed from C's on the replayed components
-    why!("WHY stereo doubtful {} dropped {:?} listed {:?}", s.doubtful, s.dropped, s.listed);
+    why!(
+        "WHY stereo doubtful {} dropped {:?} listed {:?}",
+        s.doubtful,
+        s.dropped,
+        s.listed
+    );
     // C stops with a canonicalisation error on some structures where bonds are dropped and other elements stay
     // (ext 2188); which ones is not known
     // (a dropped element with no equivalent atom is no symmetry decision: the wedge probes found C keeping one)
-    if s.doubtful & 9 != 0 || (s.doubtful & 4 != 0 && s.dropped.iter().any(|d| (d.0 && d.1 >= 2) || d.1 < 2 && !d.0)) {
+    if s.doubtful & 9 != 0
+        || (s.doubtful & 4 != 0
+            && s.dropped
+                .iter()
+                .any(|d| (d.0 && d.1 >= 2) || d.1 < 2 && !d.0))
+    {
         why!("WHY doubtful {}", s.doubtful);
         return Err(Unsupported::Stereo);
     }
     let mut meso = false;
     let symbol = |p: u8| if p == 1 || p == 2 { p as i8 } else { 3 };
-    let bstereo: Vec<(u16, u16, i8)> = s.listed.bonds.iter().map(|&(a, b, p)| (a, b, symbol(p))).collect();
-    let mut centres: Vec<(u16, i8)> = s.listed.centres.iter().map(|&(n, p)| (n, symbol(p))).collect();
+    let bstereo: Vec<(u16, u16, i8)> = s
+        .listed
+        .bonds
+        .iter()
+        .map(|&(a, b, p)| (a, b, symbol(p)))
+        .collect();
+    let mut centres: Vec<(u16, i8)> = s
+        .listed
+        .centres
+        .iter()
+        .map(|&(n, p)| (n, symbol(p)))
+        .collect();
     if !centres.is_empty() {
         if s.inverted_is_lower == 0 {
             meso = true;
@@ -321,7 +446,12 @@ fn finish_stereo(s: &crate::canon_stereo::Stereo) -> Result<(Vec<(u16, u16, i8)>
             // `write_inchi` inverts when the first defined parity is `+`: hand it only what that rule restores
             let mirrored = s.other.bonds == s.listed.bonds;
             if !mirrored || centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2) {
-                why!("WHY mirrored {mirrored} other {:?} inv {} first_plus {}", s.other, s.inverted_is_lower, centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2));
+                why!(
+                    "WHY mirrored {mirrored} other {:?} inv {} first_plus {}",
+                    s.other,
+                    s.inverted_is_lower,
+                    centres.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2)
+                );
                 return Err(Unsupported::Stereo);
             }
             if s.inverted_is_lower < 0 {
@@ -348,15 +478,30 @@ fn het_iso(atoms: &[norm::Atom], v: usize) -> bool {
 
 /// The totals of such H over a component: (T, D).
 pub(crate) fn het_iso_totals(atoms: &[norm::Atom]) -> (u32, u32) {
-    (0..atoms.len()).filter(|&v| het_iso(atoms, v)).fold((0, 0), |t, v| (t.0 + atoms[v].num_iso_h[2] as u32, t.1 + atoms[v].num_iso_h[1] as u32))
+    (0..atoms.len())
+        .filter(|&v| het_iso(atoms, v))
+        .fold((0, 0), |t, v| {
+            (
+                t.0 + atoms[v].num_iso_h[2] as u32,
+                t.1 + atoms[v].num_iso_h[1] as u32,
+            )
+        })
 }
 
 fn iso_code(a: &norm::Atom, het: bool) -> u16 {
-    let (nt, nd) = if het { (0, 0) } else { (a.num_iso_h[2].max(0) as u16, a.num_iso_h[1].max(0) as u16) };
+    let (nt, nd) = if het {
+        (0, 0)
+    } else {
+        (a.num_iso_h[2].max(0) as u16, a.num_iso_h[1].max(0) as u16)
+    };
     let hc: u16 = if nt + nd == 0 { 0 } else { nt * 4 + nd };
     let d = a.iso_atw_diff as i32;
     let se: u16 = if d == 0 {
-        if hc > 0 { 256 } else { 511 }
+        if hc > 0 {
+            256
+        } else {
+            511
+        }
     } else {
         let shift = if d >= 1 { d - 1 } else { d };
         (256 + shift + i32::from(shift >= 0)) as u16
@@ -364,13 +509,23 @@ fn iso_code(a: &norm::Atom, het: bool) -> u16 {
     se * 16 + hc
 }
 
-fn labelling(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
+fn labelling(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
     labelling_with(atoms, info, true)
 }
 
-fn labelling_with(atoms: &[norm::Atom], info: &norm::NormInfo, with_iso: bool) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
+fn labelling_with(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+    with_iso: bool,
+) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
     let m = atoms.len();
-    let cadj: Vec<Vec<usize>> = atoms.iter().map(|a| a.neighbor.iter().map(|&n| n as usize).collect()).collect();
+    let cadj: Vec<Vec<usize>> = atoms
+        .iter()
+        .map(|a| a.neighbor.iter().map(|&n| n as usize).collect())
+        .collect();
     // element ranks: C first, then alphabetically, but H atoms of the skeleton after everything
     let mut names: Vec<&str> = atoms.iter().map(|a| a.elname.as_str()).collect();
     names.sort_by_key(|&s| (s == "H", s != "C", s));
@@ -378,32 +533,96 @@ fn labelling_with(atoms: &[norm::Atom], info: &norm::NormInfo, with_iso: bool) -
     let inv: Vec<Vec<u32>> = atoms
         .iter()
         .enumerate()
-        .map(|(i, a)| vec![names.iter().position(|&x| x == a.elname).unwrap() as u32 + 1, cadj[i].len() as u32])
+        .map(|(i, a)| {
+            vec![
+                names.iter().position(|&x| x == a.elname).unwrap() as u32 + 1,
+                cadj[i].len() as u32,
+            ]
+        })
         .collect();
     let groups: Vec<(&norm::TGroup, Vec<usize>)> = info
         .groups
         .iter()
-        .map(|g| (g, (0..m).filter(|&i| atoms[i].endpoint == g.id).collect::<Vec<_>>()))
+        .map(|g| {
+            (
+                g,
+                (0..m)
+                    .filter(|&i| atoms[i].endpoint == g.id)
+                    .collect::<Vec<_>>(),
+            )
+        })
         // C writes no group that holds only negative charges
         .filter(|(g, eps)| !eps.is_empty() && g.mobile > g.negative)
         .collect();
-    let endpoint: Vec<bool> = atoms.iter().map(|a| groups.iter().any(|(g, _)| g.id == a.endpoint)).collect();
-    // the labelling of the bare skeleton; H and mobile groups then choose among its equivalents
-    let bare = canon::canonicalize(&cadj, &inv, &vec![canon::EMPTY_H_NUMBER; m]).map_err(|_| Unsupported::TooSymmetric)?;
-    let fixed: Vec<u16> = (0..m)
-        .map(|i| if atoms[i].num_h > 0 && !endpoint[i] { canon::BASE_H_NUMBER + atoms[i].num_h as u16 } else { canon::EMPTY_H_NUMBER })
+    let endpoint: Vec<bool> = atoms
+        .iter()
+        .map(|a| groups.iter().any(|(g, _)| g.id == a.endpoint))
         .collect();
-    let member: Vec<usize> = atoms.iter().map(|a| groups.iter().position(|(g, _)| g.id == a.endpoint).unwrap_or(usize::MAX)).collect();
-    let shape: Vec<(u16, u16)> = groups.iter().map(|(g, _)| (g.mobile - g.negative, g.negative)).collect();
-    let iso: Vec<u16> = atoms.iter().enumerate().map(|(v, a)| if with_iso { iso_code(a, het_iso(atoms, v)) } else { NO_ISO }).collect();
-    Ok((lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)?, cadj))
+    // the labelling of the bare skeleton; H and mobile groups then choose among its equivalents
+    let bare = canon::canonicalize(&cadj, &inv, &vec![canon::EMPTY_H_NUMBER; m])
+        .map_err(|_| Unsupported::TooSymmetric)?;
+    let fixed: Vec<u16> = (0..m)
+        .map(|i| {
+            if atoms[i].num_h > 0 && !endpoint[i] {
+                canon::BASE_H_NUMBER + atoms[i].num_h as u16
+            } else {
+                canon::EMPTY_H_NUMBER
+            }
+        })
+        .collect();
+    let member: Vec<usize> = atoms
+        .iter()
+        .map(|a| {
+            groups
+                .iter()
+                .position(|(g, _)| g.id == a.endpoint)
+                .unwrap_or(usize::MAX)
+        })
+        .collect();
+    let shape: Vec<(u16, u16)> = groups
+        .iter()
+        .map(|(g, _)| (g.mobile - g.negative, g.negative))
+        .collect();
+    let iso: Vec<u16> = atoms
+        .iter()
+        .enumerate()
+        .map(|(v, a)| {
+            if with_iso {
+                iso_code(a, het_iso(atoms, v))
+            } else {
+                NO_ISO
+            }
+        })
+        .collect();
+    Ok((
+        lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)?,
+        cadj,
+    ))
 }
 
-fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, Vec<u16>), Unsupported> {
+fn component(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+) -> Result<(Component, Vec<u16>), Unsupported> {
     let m = atoms.len();
-    let (Labelling { rank, order, h, tvec, symmetry, atom_at, iso: iso_codes, .. }, cadj) = labelling(atoms, info)?;
+    let (
+        Labelling {
+            rank,
+            order,
+            h,
+            tvec,
+            symmetry,
+            atom_at,
+            iso: iso_codes,
+            ..
+        },
+        cadj,
+    ) = labelling(atoms, info)?;
     let total_h: i32 = atoms.iter().map(|a| a.num_h as i32).sum();
-    if atoms.iter().any(|a| a.num_iso_h[0] != 0 || a.num_iso_h.iter().any(|&x| x < 0)) {
+    if atoms
+        .iter()
+        .any(|a| a.num_iso_h[0] != 0 || a.num_iso_h.iter().any(|&x| x < 0))
+    {
         return iso_err(line!());
     }
     let iso_list: Vec<(u16, Option<i32>, u8, u8)> = (0..m)
@@ -411,17 +630,44 @@ fn component(atoms: &[norm::Atom], info: &norm::NormInfo) -> Result<(Component, 
         .map(|r| {
             let a = &atoms[atom_at[r]];
             let d = a.iso_atw_diff as i32;
-            (r as u16 + 1, if d == 0 { None } else { Some(if d >= 1 { d - 1 } else { d }) }, if het_iso(atoms, atom_at[r]) { 0 } else { a.num_iso_h[2] as u8 }, if het_iso(atoms, atom_at[r]) { 0 } else { a.num_iso_h[1] as u8 })
+            (
+                r as u16 + 1,
+                if d == 0 {
+                    None
+                } else {
+                    Some(if d >= 1 { d - 1 } else { d })
+                },
+                if het_iso(atoms, atom_at[r]) {
+                    0
+                } else {
+                    a.num_iso_h[2] as u8
+                },
+                if het_iso(atoms, atom_at[r]) {
+                    0
+                } else {
+                    a.num_iso_h[1] as u8
+                },
+            )
         })
         .collect();
     let iso_any = !iso_list.is_empty();
     if iso_any {
         // not ported: some mobile groups with isotopes, isotopic H on stereo-capable atoms
-        if !info.groups.is_empty() && atoms.iter().any(|a| a.radical != 0 || a.charge.abs() > 1) && atoms.iter().enumerate().any(|(v, a)| a.num_iso_h != [0; 3] && !het_iso(atoms, v)) {
+        if !info.groups.is_empty()
+            && atoms.iter().any(|a| a.radical != 0 || a.charge.abs() > 1)
+            && atoms
+                .iter()
+                .enumerate()
+                .any(|(v, a)| a.num_iso_h != [0; 3] && !het_iso(atoms, v))
+        {
             return iso_err(line!());
         }
         for v in 0..m {
-            let (nt, nd) = if het_iso(atoms, v) { (0, 0) } else { (atoms[v].num_iso_h[2] as i32, atoms[v].num_iso_h[1] as i32) };
+            let (nt, nd) = if het_iso(atoms, v) {
+                (0, 0)
+            } else {
+                (atoms[v].num_iso_h[2] as i32, atoms[v].num_iso_h[1] as i32)
+            };
             if (nt > 0 || nd > 0) && cadj[v].len() >= 3 {
                 return iso_err(line!());
             }
@@ -519,19 +765,52 @@ fn lowest_labelling(
             })
             .collect::<Vec<State>>()
     };
-    let start = named(bare.order.iter().take(m).map(|&a| (fixed[a], member[a], shape.get(member[a]).copied().unwrap_or((0, 0)), iso[a])).collect());
+    let start = named(
+        bare.order
+            .iter()
+            .take(m)
+            .map(|&a| {
+                (
+                    fixed[a],
+                    member[a],
+                    shape.get(member[a]).copied().unwrap_or((0, 0)),
+                    iso[a],
+                )
+            })
+            .collect(),
+    );
     // the generators in canonical numbers
-    let moves: Vec<Vec<usize>> = generators.iter().map(|g| bare.order.iter().take(m).map(|&a| bare.canon_rank[g[a]] as usize - 1).collect()).collect();
+    let moves: Vec<Vec<usize>> = generators
+        .iter()
+        .map(|g| {
+            bare.order
+                .iter()
+                .take(m)
+                .map(|&a| bare.canon_rank[g[a]] as usize - 1)
+                .collect()
+        })
+        .collect();
     let key = |state: &[State]| {
         let mut groups: Vec<(usize, Vec<u16>, (u16, u16))> = (0..shape.len())
             .map(|g| {
-                let ends: Vec<u16> = (0..m).filter(|&r| state[r].1 == g).map(|r| r as u16 + 1).collect();
-                (ends.len(), ends, state.iter().find(|s| s.1 == g).map_or((0, 0), |s| s.2))
+                let ends: Vec<u16> = (0..m)
+                    .filter(|&r| state[r].1 == g)
+                    .map(|r| r as u16 + 1)
+                    .collect();
+                (
+                    ends.len(),
+                    ends,
+                    state.iter().find(|s| s.1 == g).map_or((0, 0), |s| s.2),
+                )
             })
             .collect();
         // C's order comes out of its refinement search; ascending endpoint lists reproduce it in all but rare cases
         groups.sort_unstable();
-        (state.iter().map(|s| s.0).collect::<Vec<u16>>(), groups, state.iter().map(|s| s.3).collect::<Vec<u16>>())
+        (
+            state.iter().map(|s| s.0).collect::<Vec<u16>>(),
+            groups,
+            state.iter().map(|s| s.3).collect::<Vec<u16>>(),
+        )
     };
     // every state reached, with the permutation that leads to it: states[i][r] = start[perm[i][r]]
     let mut seen = std::collections::HashMap::from([(start.clone(), 0)]);
@@ -600,8 +879,13 @@ fn lowest_labelling(
         v.sort_unstable();
         v
     };
-    let nested = |a: &[u16], b: &[u16]| a.len() == b.len() && a.first() < b.first() && a.last() > b.last();
-    if best.1.iter().any(|a| best.1.iter().any(|b| a.2 .0 >= 2 && b.2 .0 >= 2 && nested(&a.1, &b.1) && classes(&a.1) == classes(&b.1))) {
+    let nested =
+        |a: &[u16], b: &[u16]| a.len() == b.len() && a.first() < b.first() && a.last() > b.last();
+    if best.1.iter().any(|a| {
+        best.1.iter().any(|b| {
+            a.2 .0 >= 2 && b.2 .0 >= 2 && nested(&a.1, &b.1) && classes(&a.1) == classes(&b.1)
+        })
+    }) {
         return Err(Unsupported::Tautomer);
     }
     let mut tvec = Vec::new();
@@ -612,17 +896,39 @@ fn lowest_labelling(
             tvec.extend(ends);
         }
     }
-    let h = best.0.iter().map(|&code| if code == canon::EMPTY_H_NUMBER { 0 } else { (code - canon::BASE_H_NUMBER) as i32 }).collect();
+    let h = best
+        .0
+        .iter()
+        .map(|&code| {
+            if code == canon::EMPTY_H_NUMBER {
+                0
+            } else {
+                (code - canon::BASE_H_NUMBER) as i32
+            }
+        })
+        .collect();
     // the same symmetries seen from the chosen numbering
     let chosen = &perms[best_at];
     let mut back = vec![0; m];
     for r in 0..m {
         back[chosen[r]] = r;
     }
-    let stabilizer = keeping.iter().map(|h| (0..m).map(|r| back[h[chosen[r]]]).collect()).collect();
+    let stabilizer = keeping
+        .iter()
+        .map(|h| (0..m).map(|r| back[h[chosen[r]]]).collect())
+        .collect();
     let order: Vec<usize> = bare.order.iter().take(m).copied().collect();
     let atom_at = (0..m).map(|r| order[chosen[r]]).collect();
-    Ok(Labelling { rank: bare.canon_rank.clone(), order, h, tvec, symmetry, atom_at, stabilizer, iso: best.2.clone() })
+    Ok(Labelling {
+        rank: bare.canon_rank.clone(),
+        order,
+        h,
+        tvec,
+        symmetry,
+        atom_at,
+        stabilizer,
+        iso: best.2.clone(),
+    })
 }
 
 fn iso_err<T>(line: u32) -> Result<T, Unsupported> {

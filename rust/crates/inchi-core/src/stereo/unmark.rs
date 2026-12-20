@@ -16,7 +16,13 @@ pub struct Unmark<'a> {
 }
 
 /// `find_atoms_with_parity`
-fn find_parity(parity: &[u8], neighbor: &[Vec<u16>], visited: &mut [bool], from: usize, cur: usize) -> bool {
+fn find_parity(
+    parity: &[u8],
+    neighbor: &[Vec<u16>],
+    visited: &mut [bool],
+    from: usize,
+    cur: usize,
+) -> bool {
     if visited[cur] {
         return false;
     }
@@ -52,7 +58,11 @@ pub fn unmark_non_stereo(u: &Unmark, parity: &mut [u8], bonds: &mut [Vec<u16>]) 
                     let jc = order[i1];
                     num_no_parity = 0;
                     let val = u.neighbor[jc].len();
-                    let implicit_h = if u.endpoint[jc] { 0 } else { u.num_h[jc] as usize };
+                    let implicit_h = if u.endpoint[jc] {
+                        0
+                    } else {
+                        u.num_h[jc] as usize
+                    };
                     if val + implicit_h > 4 {
                         continue;
                     }
@@ -64,7 +74,9 @@ pub fn unmark_non_stereo(u: &Unmark, parity: &mut [u8], bonds: &mut [Vec<u16>]) 
                         let (mut k1, mut prev_neigh_rank) = (0usize, 0u16);
                         let mut k = 0usize;
                         while k <= val {
-                            if k == val || prev_neigh_rank != u.rank[u.neighbor[jc][idx[k]] as usize] {
+                            if k == val
+                                || prev_neigh_rank != u.rank[u.neighbor[jc][idx[k]] as usize]
+                            {
                                 let k2 = k;
                                 if k2 - k1 > 1 {
                                     num_in_same = 0;
@@ -81,7 +93,14 @@ pub fn unmark_non_stereo(u: &Unmark, parity: &mut [u8], bonds: &mut [Vec<u16>]) 
                                     for &x in &idx[k1..k2] {
                                         let mut visited = vec![false; n];
                                         visited[jc] = true;
-                                        with_parity += find_parity(parity, u.neighbor, &mut visited, jc, u.neighbor[jc][x] as usize) as i32;
+                                        with_parity += find_parity(
+                                            parity,
+                                            u.neighbor,
+                                            &mut visited,
+                                            jc,
+                                            u.neighbor[jc][x] as usize,
+                                        )
+                                            as i32;
                                     }
                                 }
                                 if with_parity == 0 && num_in_same == 0 {

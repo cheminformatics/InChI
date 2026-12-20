@@ -88,7 +88,10 @@ mod tests {
         for h in 0..16384 {
             let t = triplet(h);
             assert_ne!(t[0], b'E');
-            assert!(!(t[0] == b'T' && t[1] <= b'T' && !(t[1] == b'T' && t[2] > b'V')), "{h}");
+            assert!(
+                !(t[0] == b'T' && t[1] <= b'T' && !(t[1] == b'T' && t[2] > b'V')),
+                "{h}"
+            );
         }
     }
 }

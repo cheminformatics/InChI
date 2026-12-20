@@ -11,7 +11,9 @@ fn convert(a: &InpAtom) -> Atom {
     let v = a.valence as usize;
     Atom {
         orig_at_number: a.orig_at_number,
-        elname: String::from_utf8_lossy(&a.elname).trim_end_matches('\0').to_string(),
+        elname: String::from_utf8_lossy(&a.elname)
+            .trim_end_matches('\0')
+            .to_string(),
         el_number: a.el_number,
         neighbor: a.neighbor[..v].to_vec(),
         bond_type: a.bond_type[..v].to_vec(),
@@ -73,12 +75,21 @@ fn components(atoms: &[Atom]) -> Vec<Vec<Atom>> {
 /// `remove_terminal_HDT` and `add_DT_to_num_H`: terminal H atoms become counts of their neighbour.
 fn fold_hydrogens(atoms: &mut Vec<Atom>) {
     let n = atoms.len();
-    let terminal = |a: &Atom| a.elname == "H" && a.num_h == 0 && a.neighbor.len() == 1 && a.chem_bonds_valence == 1;
-    let lone_h2 = n == 2 && atoms.iter().all(|a| a.elname == "H" && a.num_h == 0 && a.neighbor.len() == 1 && a.chem_bonds_valence == 1);
+    let terminal = |a: &Atom| {
+        a.elname == "H" && a.num_h == 0 && a.neighbor.len() == 1 && a.chem_bonds_valence == 1
+    };
+    let lone_h2 = n == 2
+        && atoms.iter().all(|a| {
+            a.elname == "H" && a.num_h == 0 && a.neighbor.len() == 1 && a.chem_bonds_valence == 1
+        });
     let mut removed = vec![false; n];
     if lone_h2 {
         // H2: the heavier isotope stays
-        let gone = if atoms[0].iso_atw_diff >= atoms[1].iso_atw_diff { 1 } else { 0 };
+        let gone = if atoms[0].iso_atw_diff >= atoms[1].iso_atw_diff {
+            1
+        } else {
+            0
+        };
         removed[gone] = true;
     } else {
         for i in 0..n {
@@ -98,7 +109,11 @@ fn fold_hydrogens(atoms: &mut Vec<Atom>) {
         }
         let host = atoms[i].neighbor[0] as usize;
         let (charge, isotope) = (atoms[i].charge, atoms[i].iso_atw_diff);
-        let folded = FoldedH { stereo: atoms[i].bond_stereo.first().copied().unwrap_or(0), isotope, xyz: atoms[i].xyz };
+        let folded = FoldedH {
+            stereo: atoms[i].bond_stereo.first().copied().unwrap_or(0),
+            isotope,
+            xyz: atoms[i].xyz,
+        };
         let h = &mut atoms[host];
         h.removed_h.push(folded);
         h.charge += charge;
@@ -110,13 +125,21 @@ fn fold_hydrogens(atoms: &mut Vec<Atom>) {
     }
     for &i in &kept {
         let a = &mut atoms[i];
-        let keep: Vec<usize> = (0..a.neighbor.len()).filter(|&k| !removed[a.neighbor[k] as usize]).collect();
-        a.neighbor = keep.iter().map(|&k| number[a.neighbor[k] as usize]).collect();
+        let keep: Vec<usize> = (0..a.neighbor.len())
+            .filter(|&k| !removed[a.neighbor[k] as usize])
+            .collect();
+        a.neighbor = keep
+            .iter()
+            .map(|&k| number[a.neighbor[k] as usize])
+            .collect();
         a.bond_type = keep.iter().map(|&k| a.bond_type[k]).collect();
         a.bond_stereo = keep.iter().map(|&k| a.bond_stereo[k]).collect();
         a.num_h += a.num_iso_h.iter().sum::<i8>();
     }
-    *atoms = kept.iter().map(|&i| std::mem::take(&mut atoms[i])).collect();
+    *atoms = kept
+        .iter()
+        .map(|&i| std::mem::take(&mut atoms[i]))
+        .collect();
 }
 
 /// `MarkRingSystemsInp`: blocks and cut vertices, then ring systems (what is left when bridges are cut).
@@ -194,7 +217,11 @@ fn mark_ring_systems(atoms: &mut [Atom]) {
         stack.pop();
         if number[i] == low[i] {
             systems += 1;
-            let size = (pending.len() - pending.iter().rposition(|&j| j == i).expect("atom on the ring stack")) as u16;
+            let size = (pending.len()
+                - pending
+                    .iter()
+                    .rposition(|&j| j == i)
+                    .expect("atom on the ring stack")) as u16;
             while let Some(j) = pending.pop() {
                 atoms[j].ring_system = systems;
                 atoms[j].atoms_in_ring_system = size;

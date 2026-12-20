@@ -3,8 +3,8 @@
 //! The order of scanning is that of C, so that ties are broken the same way.
 //! Not ported yet: the radical search.
 
-use super::bns::{VERT_ACID, VERT_C_GROUP, VERT_C_NEGATIVE, VERT_TGROUP};
 use super::bns::Bns;
+use super::bns::{VERT_ACID, VERT_C_GROUP, VERT_C_NEGATIVE, VERT_TGROUP};
 
 const S: usize = 0;
 const T: usize = 1;
@@ -75,7 +75,11 @@ impl Search<'_> {
             self.bns.vert.len()
         } else {
             let vert = &self.bns.vert[v / 2 - 1];
-            if vert.st_edge.cap > 0 { vert.iedge.len() + 1 } else { 0 }
+            if vert.st_edge.cap > 0 {
+                vert.iedge.len() + 1
+            } else {
+                0
+            }
         }
     }
 
@@ -99,7 +103,10 @@ impl Search<'_> {
     /// The atom or group vertex a search vertex stands for.
     fn kind(&self, v: usize) -> (bool, bool) {
         let typ = self.bns.vert[v / 2 - 1].typ;
-        (typ & VERT_TGROUP != 0, typ & (VERT_C_GROUP | VERT_C_NEGATIVE) == VERT_C_GROUP | VERT_C_NEGATIVE)
+        (
+            typ & VERT_TGROUP != 0,
+            typ & (VERT_C_GROUP | VERT_C_NEGATIVE) == VERT_C_GROUP | VERT_C_NEGATIVE,
+        )
     }
 
     /// Does the step through `v` concern the H / (-) restriction, i.e. is `v` a non-acidic vertex?
@@ -118,7 +125,9 @@ impl Search<'_> {
         }
         let (mut allowed, mut found) = (0, 0);
         for i in 1..self.degree(v) {
-            let Some((w, link)) = self.neighbor(v, i) else { continue };
+            let Some((w, link)) = self.neighbor(v, i) else {
+                continue;
+            };
             if w <= 1 || w == u || self.residual(v, w, link) <= 0 {
                 continue;
             }
@@ -134,10 +143,15 @@ impl Search<'_> {
         if w <= 1 || !self.restricted(v) {
             return false;
         }
-        let Some((u, link)) = self.previous(v) else { return false };
+        let Some((u, link)) = self.previous(v) else {
+            return false;
+        };
         let Link::Bond(e) = link else { return false };
         let edge = &self.bns.edge[e];
-        if u <= 1 || edge.neighbor12 != (u / 2 - 1) ^ (v / 2 - 1) || (edge.neighbor1 != u / 2 - 1 && edge.neighbor1 != v / 2 - 1) {
+        if u <= 1
+            || edge.neighbor12 != (u / 2 - 1) ^ (v / 2 - 1)
+            || (edge.neighbor1 != u / 2 - 1 && edge.neighbor1 != v / 2 - 1)
+        {
             return false;
         }
         let ((ut, uc), (wt, wc)) = (self.kind(u), self.kind(w));
@@ -171,7 +185,9 @@ impl Search<'_> {
     fn arc(u: usize, v: usize, link: Link) -> (Arc, bool) {
         match (u < 2, v < 2) {
             (false, false) => {
-                let Link::Bond(e) = link else { panic!("atom step without a bond") };
+                let Link::Bond(e) = link else {
+                    panic!("atom step without a bond")
+                };
                 (Arc::Bond(e), u & 1 == 1)
             }
             (false, true) => (Arc::St(u / 2 - 1), v & 1 == 0),
@@ -186,7 +202,11 @@ impl Search<'_> {
             Arc::St(i) => (self.bns.vert[i].st_edge.cap, self.bns.vert[i].st_edge.flow),
             Arc::Bond(e) => (self.bns.edge[e].cap, self.bns.edge[e].flow),
         };
-        if backward { flow } else { cap - flow }
+        if backward {
+            flow
+        } else {
+            cap - flow
+        }
     }
 
     /// `rescap_mark`: the residual capacity, halved for an edge met a second time.
@@ -196,7 +216,11 @@ impl Search<'_> {
             Arc::St(i) => &mut self.bns.vert[i].st_edge.path,
             Arc::Bond(e) => &mut self.bns.edge[e].path,
         };
-        if std::mem::replace(mark, true) { f / 2 } else { f }
+        if std::mem::replace(mark, true) {
+            f / 2
+        } else {
+            f
+        }
     }
 
     /// `AugmentEdge`; without `EF_CHNG_FLOW` only the path mark is removed.
@@ -338,7 +362,9 @@ impl Search<'_> {
             let u = self.scan[k];
             let mut b_u = self.find_base(u).expect("scanned vertex without base");
             for i in 0..self.degree(u) {
-                let Some((v, link)) = self.neighbor(u, i) else { continue };
+                let Some((v, link)) = self.neighbor(u, i) else {
+                    continue;
+                };
                 if self.is_tree_edge(u, v) || self.residual(u, v, link) <= 0 {
                     continue;
                 }
@@ -355,7 +381,11 @@ impl Search<'_> {
                         self.base[v] = Base::Blossom;
                     }
                     Some(b_v) => {
-                        if self.tree[prim(v)] >= TREE_IN_2BLOSS && !self.is_tree_edge(prim(u), prim(v)) && b_u != b_v && !(self.bns.acid_rules && self.ignore_group(prim(v), u)) {
+                        if self.tree[prim(v)] >= TREE_IN_2BLOSS
+                            && !self.is_tree_edge(prim(u), prim(v))
+                            && b_u != b_v
+                            && !(self.bns.acid_rules && self.ignore_group(prim(v), u))
+                        {
                             let w = self.make_blossom(u, v, link, b_u, b_v);
                             b_u = w;
                             if prim(w) == T {
@@ -379,7 +409,14 @@ impl Search<'_> {
 /// One `BalancedNetworkSearch`: find an augmenting path and, with `EF_CHNG_FLOW`, augment the flow along it.
 pub fn search(bns: &mut Bns, change_flow: u32) -> i32 {
     let n = 2 * bns.vert.len() + 2;
-    let mut s = Search { bns, base: vec![Base::NoVertex; n], switch: vec![None; n], tree: vec![TREE_NOT_IN_M; n], scan: Vec::with_capacity(n), change_flow: 0 };
+    let mut s = Search {
+        bns,
+        base: vec![Base::NoVertex; n],
+        switch: vec![None; n],
+        tree: vec![TREE_NOT_IN_M; n],
+        scan: Vec::with_capacity(n),
+        change_flow: 0,
+    };
     s.run(change_flow)
 }
 
@@ -402,7 +439,12 @@ mod tests {
 
     /// Carbons with the given bonds, all drawn as alternating, each wanting one double bond.
     fn network(n: usize, bonds: &[(usize, usize)]) -> Bns {
-        let mut at: Vec<Atom> = (0..n).map(|_| Atom { el_number: 6, ..Atom::default() }).collect();
+        let mut at: Vec<Atom> = (0..n)
+            .map(|_| Atom {
+                el_number: 6,
+                ..Atom::default()
+            })
+            .collect();
         for &(a, b) in bonds {
             at[a].neighbor.push(b as u16);
             at[b].neighbor.push(a as u16);
@@ -416,7 +458,9 @@ mod tests {
     }
 
     fn max_matching(bonds: &[(usize, usize)], used: u32) -> i32 {
-        let Some((&(a, b), rest)) = bonds.split_first() else { return 0 };
+        let Some((&(a, b), rest)) = bonds.split_first() else {
+            return 0;
+        };
         let skip = max_matching(rest, used);
         if used & (1 << a | 1 << b) != 0 {
             return skip;
@@ -429,7 +473,10 @@ mod tests {
         assert_eq!(run(&mut b), max_matching(bonds, 0), "{bonds:?}");
         for v in 0..n {
             let degree: i32 = b.vert[v].iedge.iter().map(|&e| b.edge[e].flow).sum();
-            assert_eq!(degree, b.vert[v].st_edge.flow, "conservation at {v} in {bonds:?}");
+            assert_eq!(
+                degree, b.vert[v].st_edge.flow,
+                "conservation at {v} in {bonds:?}"
+            );
             assert!(degree <= 1);
         }
         assert!(b.edge.iter().all(|e| !e.path) && b.vert.iter().all(|v| !v.st_edge.path));
@@ -439,7 +486,22 @@ mod tests {
     fn aromatic_rings_get_alternating_bonds() {
         check(6, &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)]);
         // azulene: a five and a seven ring, the search needs blossoms
-        check(10, &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 3)]);
+        check(
+            10,
+            &[
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 4),
+                (4, 0),
+                (4, 5),
+                (5, 6),
+                (6, 7),
+                (7, 8),
+                (8, 9),
+                (9, 3),
+            ],
+        );
     }
 
     /// With all capacities 1 the maximum flow is a maximum matching: compare with exhaustive search.
@@ -458,7 +520,12 @@ mod tests {
             let mut bonds: Vec<(usize, usize)> = Vec::new();
             for _ in 0..next(2 * n as u64 + 1) {
                 let (a, b) = (next(n as u64) as usize, next(n as u64) as usize);
-                if a != b && degree[a] < 4 && degree[b] < 4 && !bonds.contains(&(a, b)) && !bonds.contains(&(b, a)) {
+                if a != b
+                    && degree[a] < 4
+                    && degree[b] < 4
+                    && !bonds.contains(&(a, b))
+                    && !bonds.contains(&(b, a))
+                {
                     degree[a] += 1;
                     degree[b] += 1;
                     bonds.push((a, b));

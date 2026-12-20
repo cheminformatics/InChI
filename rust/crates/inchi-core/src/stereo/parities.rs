@@ -21,7 +21,13 @@ fn known(p: i32) -> bool {
 }
 
 fn inversions(ranks: &[u16]) -> i32 {
-    (0..ranks.len()).map(|a| (a + 1..ranks.len()).filter(|&b| ranks[a] > ranks[b]).count()).sum::<usize>() as i32
+    (0..ranks.len())
+        .map(|a| {
+            (a + 1..ranks.len())
+                .filter(|&b| ranks[a] > ranks[b])
+                .count()
+        })
+        .sum::<usize>() as i32
 }
 
 /// What the comparison reads of the stereo bonds besides `Paths::bonds`.
@@ -47,9 +53,18 @@ pub struct Table<'a> {
 /// Where the traversal started.
 #[derive(Clone, Copy)]
 pub enum Start {
-    Centre { cur: usize, next1: u16, next2: u16 },
+    Centre {
+        cur: usize,
+        next1: u16,
+        next2: u16,
+    },
     /// `prev` is the opposite atom of the bond or cumulene
-    Bond { cur: usize, prev: usize, next1: u16, next2: u16 },
+    Bond {
+        cur: usize,
+        prev: usize,
+        next1: u16,
+        next2: u16,
+    },
 }
 
 struct Ctx<'a, 'b> {
@@ -84,7 +99,11 @@ impl Ctx<'_, '_> {
         if p.neighbor[i].len() > 4 {
             return -1;
         }
-        let ranks: Vec<u16> = p.neighbor[i].iter().filter(|&&u| Some(u) != avoid).map(|&u| rank[u as usize]).collect();
+        let ranks: Vec<u16> = p.neighbor[i]
+            .iter()
+            .filter(|&&u| Some(u) != avoid)
+            .map(|&u| rank[u as usize])
+            .collect();
         if ranks.is_empty() {
             return 2;
         }
@@ -129,15 +148,25 @@ impl Ctx<'_, '_> {
         if p.bonds[i].is_empty() {
             return -1;
         }
-        let Some(k1) = p.bonds[i].iter().position(|b| b.0 as usize == n) else { return -1 };
+        let Some(k1) = p.bonds[i].iter().position(|b| b.0 as usize == n) else {
+            return -1;
+        };
         let held = p.bonds[i][k1].1;
         if known((held & 7) as i32) {
             return (held & 7) as i32;
         }
-        let Some(k2) = p.bonds[n].iter().position(|b| b.0 as usize == i) else { return -1 };
+        let Some(k2) = p.bonds[n].iter().position(|b| b.0 as usize == i) else {
+            return -1;
+        };
         let z = self.t.geometry.z_prod[i][k1] as i32;
-        if well_defined(p.parity[i] as i32) && well_defined(p.parity[n] as i32) && z.abs() >= MIN_DOT_PROD {
-            let (h1, h2) = (self.half_bond_parity(i, k1, rank), self.half_bond_parity(n, k2, rank));
+        if well_defined(p.parity[i] as i32)
+            && well_defined(p.parity[n] as i32)
+            && z.abs() >= MIN_DOT_PROD
+        {
+            let (h1, h2) = (
+                self.half_bond_parity(i, k1, rank),
+                self.half_bond_parity(n, k2, rank),
+            );
             if h1 == 0 || h2 == 0 {
                 return 0;
             }
@@ -156,17 +185,35 @@ impl Ctx<'_, '_> {
 
 /// `ret2`. `inverted` is `bParitiesInverted` after the traversal; `visit` is the state it left.
 #[allow(clippy::too_many_arguments)]
-pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, vab_unknown: u8, inverted: i32) -> i32 {
+pub fn identical(
+    p: &Paths,
+    t: &Table,
+    visit: &Visit,
+    start: Start,
+    ring: bool,
+    vab_unknown: u8,
+    inverted: i32,
+) -> i32 {
     let mut visit = visit.clone_marks();
     let n = p.neighbor.len();
     let none = u16::MAX;
     let (cur, next1, next2, prev) = match start {
         Start::Centre { cur, next1, next2 } => (cur, next1, next2, None),
-        Start::Bond { cur, prev, next1, next2 } => (cur, next1, next2, Some(prev)),
+        Start::Bond {
+            cur,
+            prev,
+            next1,
+            next2,
+        } => (cur, next1, next2, Some(prev)),
     };
-    let mut inverted = if (!ring && inverted != 0) || inverted.abs() != 1 { 0 } else { inverted };
+    let mut inverted = if (!ring && inverted != 0) || inverted.abs() != 1 {
+        0
+    } else {
+        inverted
+    };
     if inverted != 0 {
-        let unvisited = visit.visited1.iter().any(|&x| x == 0) || visit.visited2.iter().any(|&x| x == 0);
+        let unvisited =
+            visit.visited1.iter().any(|&x| x == 0) || visit.visited2.iter().any(|&x| x == 0);
         if unvisited {
             if inverted == 1 {
                 return 0;
@@ -206,9 +253,16 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
             if p.neighbor[prev].len() as i32 + t.num_h[prev] as i32 > 3 {
                 return 0;
             }
-            let Some(b) = p.bonds[prev].iter().find(|b| b.0 as usize == cur) else { return -1 };
+            let Some(b) = p.bonds[prev].iter().find(|b| b.0 as usize == cur) else {
+                return -1;
+            };
             let k = b.2 as usize;
-            let other: Vec<usize> = p.neighbor[prev].iter().enumerate().filter(|&(i, _)| i != k).map(|(_, &u)| u as usize).collect();
+            let other: Vec<usize> = p.neighbor[prev]
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != k)
+                .map(|(_, &u)| u as usize)
+                .collect();
             if other.len() as i32 + t.num_h[prev] as i32 > 2 {
                 return STEREOCOUNT_ERR;
             }
@@ -219,14 +273,21 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
             }
         }
     } else {
-        let other: Vec<usize> = p.neighbor[cur].iter().filter(|&&u| u != next1 && u != next2).map(|&u| u as usize).collect();
+        let other: Vec<usize> = p.neighbor[cur]
+            .iter()
+            .filter(|&&u| u != next1 && u != next2)
+            .map(|&u| u as usize)
+            .collect();
         if other.len() as i32 + t.num_h[cur] as i32 > 2 {
             return STEREOCOUNT_ERR;
         }
         if inverted != 0 && p.neighbor[cur].len() == 4 {
             // special case: four equivalent neighbours
             let canon_parity = cx.permutation_parity(cur, None, t.canon);
-            let (pv1, pv2) = (cx.permutation_parity(cur, None, v1), cx.permutation_parity(cur, None, v2));
+            let (pv1, pv2) = (
+                cx.permutation_parity(cur, None, v1),
+                cx.permutation_parity(cur, None, v2),
+            );
             if pv1 != pv2 {
                 return 0;
             }
@@ -247,7 +308,15 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
     }
 
     let (mut num_diff, mut num_inv, mut num_eq, mut not_well_def) = (0, 0, 0, 0);
-    let ill_bits = |x: i32| if x == vab_unknown as i32 { NOT_WELL_DEF_UNKN } else if x == 4 { NOT_WELL_DEF_UNDF } else { 0 };
+    let ill_bits = |x: i32| {
+        if x == vab_unknown as i32 {
+            NOT_WELL_DEF_UNKN
+        } else if x == 4 {
+            NOT_WELL_DEF_UNDF
+        } else {
+            0
+        }
+    };
     // other stereo centres
     for &(r1, parity) in t.centres {
         let parity = parity as i32;
@@ -257,7 +326,11 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
         if !s1 && !s2 {
             continue;
         }
-        let cur_inv1 = inverted != 0 && s1 && s2 && p.ring_system[cur] == p.ring_system[i11 as usize] && p.ring_system[cur] == p.ring_system[i12 as usize];
+        let cur_inv1 = inverted != 0
+            && s1
+            && s2
+            && p.ring_system[cur] == p.ring_system[i11 as usize]
+            && p.ring_system[cur] == p.ring_system[i12 as usize];
         if prev.is_none() {
             match (cur == i11 as usize) as u8 + (cur == i12 as usize) as u8 {
                 2 => continue,
@@ -287,8 +360,16 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
             }
         }
         if !ring || (i11 as usize != i01 && i12 as usize != i01) {
-            let parity1 = if s1 { cx.centre_parity(i11 as usize, v1) } else { IMPOSSIBLE };
-            let parity2 = if s2 { cx.centre_parity(i12 as usize, v2) } else { IMPOSSIBLE };
+            let parity1 = if s1 {
+                cx.centre_parity(i11 as usize, v1)
+            } else {
+                IMPOSSIBLE
+            };
+            let parity2 = if s2 {
+                cx.centre_parity(i12 as usize, v2)
+            } else {
+                IMPOSSIBLE
+            };
             if !known(parity1) && !known(parity2) {
                 return -1;
             }
@@ -297,8 +378,10 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
                     let o1 = cx.centre_parity(i11 as usize, t.canon);
                     let o2 = cx.centre_parity(i12 as usize, t.canon);
                     if i11 == i12
-                        || ((parity1 == o1 || parity2 == o2 || parity1 != parity2) && well_defined(parity1))
-                        || ((parity1 != parity2 && !well_defined(parity1)) || !well_defined(parity2))
+                        || ((parity1 == o1 || parity2 == o2 || parity1 != parity2)
+                            && well_defined(parity1))
+                        || ((parity1 != parity2 && !well_defined(parity1))
+                            || !well_defined(parity2))
                     {
                         num_diff += 1;
                     }
@@ -327,7 +410,9 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
                 return -1;
             }
             let old = cx.permutation_parity(i01, None, t.canon);
-            if old != cx.permutation_parity(i01, None, v1) || old != cx.permutation_parity(i01, None, v2) {
+            if old != cx.permutation_parity(i01, None, v1)
+                || old != cx.permutation_parity(i01, None, v2)
+            {
                 return 0;
             }
         } else {
@@ -343,12 +428,18 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
         let (i01, i02) = (atom_of[r1 as usize - 1], atom_of[r2 as usize - 1]);
         let (i11, i12) = (by_canon1[r1 as usize - 1], by_canon1[r2 as usize - 1]);
         let (i21, i22) = (by_canon2[r1 as usize - 1], by_canon2[r2 as usize - 1]);
-        let (s1, s2) = (i11 != none && i12 != none && (i11 as usize) < n && (i12 as usize) < n, i21 != none && i22 != none && (i21 as usize) < n && (i22 as usize) < n);
+        let (s1, s2) = (
+            i11 != none && i12 != none && (i11 as usize) < n && (i12 as usize) < n,
+            i21 != none && i22 != none && (i21 as usize) < n && (i22 as usize) < n,
+        );
         if !s1 && !s2 {
             continue;
         }
         if let Some(prev) = prev {
-            let is_start = |a: u16, b: u16| (a as usize == cur && b as usize == prev) || (b as usize == cur && a as usize == prev);
+            let is_start = |a: u16, b: u16| {
+                (a as usize == cur && b as usize == prev)
+                    || (b as usize == cur && a as usize == prev)
+            };
             match is_start(i11, i12) as u8 + is_start(i21, i22) as u8 {
                 2 => continue,
                 1 => return -1,
@@ -374,20 +465,38 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
                 return 0;
             }
         }
-        if (ring && (i11 as usize != i01 || i12 as usize != i02) && (i11 as usize != i02 || i12 as usize != i01)) || !ring {
-            let parity1 = if s1 { cx.bond_parity(i11 as usize, i12 as usize, v1) } else { IMPOSSIBLE };
-            let parity2 = if s2 { cx.bond_parity(i21 as usize, i22 as usize, v2) } else { IMPOSSIBLE };
+        if (ring
+            && (i11 as usize != i01 || i12 as usize != i02)
+            && (i11 as usize != i02 || i12 as usize != i01))
+            || !ring
+        {
+            let parity1 = if s1 {
+                cx.bond_parity(i11 as usize, i12 as usize, v1)
+            } else {
+                IMPOSSIBLE
+            };
+            let parity2 = if s2 {
+                cx.bond_parity(i21 as usize, i22 as usize, v2)
+            } else {
+                IMPOSSIBLE
+            };
             if !known(parity1) && !known(parity2) {
                 return -1;
             }
-            if s1 && s2 && (((i11 != i21 || i12 != i22) && (i11 != i22 || i12 != i21)) || parity1 != parity2) {
+            if s1
+                && s2
+                && (((i11 != i21 || i12 != i22) && (i11 != i22 || i12 != i21))
+                    || parity1 != parity2)
+            {
                 return -1;
             }
             let parity12 = if s1 { parity1 } else { parity2 };
             if well_defined(parity) && parity == parity12 {
                 if prev.is_some() && ring {
                     let prev = prev.unwrap();
-                    if (t.symm[cur] == t.symm[i01] && t.symm[prev] == t.symm[i02]) || (t.symm[cur] == t.symm[i02] && t.symm[prev] == t.symm[i01]) {
+                    if (t.symm[cur] == t.symm[i01] && t.symm[prev] == t.symm[i02])
+                        || (t.symm[cur] == t.symm[i02] && t.symm[prev] == t.symm[i01])
+                    {
                         num_eq += 1;
                     }
                 }
@@ -404,9 +513,19 @@ pub fn identical(p: &Paths, t: &Table, visit: &Visit, start: Start, ring: bool, 
             if !s1 || !s2 {
                 return -1;
             }
-            let along = |a: usize, b: usize| p.bonds[a].iter().find(|x| x.0 as usize == b).map(|x| p.neighbor[a][x.2 as usize]);
-            let (Some(n1), Some(n2)) = (along(i01, i02), along(i02, i01)) else { return -30014 };
-            let sum = |rank: &[u16]| cx.permutation_parity(i01, Some(n1), rank) + cx.permutation_parity(i02, Some(n2), rank);
+            let along = |a: usize, b: usize| {
+                p.bonds[a]
+                    .iter()
+                    .find(|x| x.0 as usize == b)
+                    .map(|x| p.neighbor[a][x.2 as usize])
+            };
+            let (Some(n1), Some(n2)) = (along(i01, i02), along(i02, i01)) else {
+                return -30014;
+            };
+            let sum = |rank: &[u16]| {
+                cx.permutation_parity(i01, Some(n1), rank)
+                    + cx.permutation_parity(i02, Some(n2), rank)
+            };
             let (old, new1, new2) = (sum(t.canon), sum(v1), sum(v2));
             if old % 2 != new1 % 2 || new1 % 2 != new2 % 2 {
                 return 0;

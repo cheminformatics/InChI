@@ -137,7 +137,10 @@ impl<'a> Cursor<'a> {
             }
         }
         if ddata.is_infinite() {
-            return Num { value: 0.0, ret: -1 };
+            return Num {
+                value: 0.0,
+                ret: -1,
+            };
         }
         Num { value: ddata, ret }
     }
@@ -165,7 +168,10 @@ pub fn strtol(s: &[u8]) -> (i64, usize) {
         return (0, 0);
     }
     let v = if neg { -v } else { v };
-    (v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64, i)
+    (
+        v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+        i,
+    )
 }
 
 /// C `strtod` for decimal input (plus inf/nan): returns (value, bytes consumed).
@@ -178,13 +184,25 @@ pub fn strtod(s: &[u8]) -> (f64, usize) {
     if i < s.len() && (s[i] == b'+' || s[i] == b'-') {
         i += 1;
     }
-    let lower: Vec<u8> = s[i..].iter().take(8).map(|c| c.to_ascii_lowercase()).collect();
+    let lower: Vec<u8> = s[i..]
+        .iter()
+        .take(8)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
     if lower.starts_with(b"infinity") {
-        let v = if s[begin] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
+        let v = if s[begin] == b'-' {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
         return (v, i + 8);
     }
     if lower.starts_with(b"inf") {
-        let v = if s[begin] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
+        let v = if s[begin] == b'-' {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
         return (v, i + 3);
     }
     if lower.starts_with(b"nan") {

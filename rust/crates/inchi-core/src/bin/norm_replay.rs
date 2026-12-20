@@ -19,11 +19,27 @@ struct Component {
 }
 
 /// The first field in which the Rust result differs from C's.
-fn first_difference(rust: &[Atom], c: &[Atom], ri: &NormInfo, ci: &NormInfo) -> Option<&'static str> {
+fn first_difference(
+    rust: &[Atom],
+    c: &[Atom],
+    ri: &NormInfo,
+    ci: &NormInfo,
+) -> Option<&'static str> {
     macro_rules! atoms {
         ($($field:ident),*) => { $( if rust.iter().zip(c).any(|(x, y)| x.$field != y.$field) { return Some(stringify!($field)); } )* };
     }
-    atoms!(num_h, charge, radical, num_iso_h, bond_type, chem_bonds_valence, endpoint, c_point, at_type, c_flags);
+    atoms!(
+        num_h,
+        charge,
+        radical,
+        num_iso_h,
+        bond_type,
+        chem_bonds_valence,
+        endpoint,
+        c_point,
+        at_type,
+        c_flags
+    );
     if rust != c {
         return Some("other atom field");
     }
@@ -59,11 +75,17 @@ fn main() {
                 Some(class) => {
                     let n = classes.entry(class).or_default();
                     if verbose && *n == 0 {
-                        println!("first {class}: {path} record {record}\n  in  {:?}\n  C   {:?} {:?}", comp.input, comp.output, comp.info);
+                        println!(
+                            "first {class}: {path} record {record}\n  in  {:?}\n  C   {:?} {:?}",
+                            comp.input, comp.output, comp.info
+                        );
                         // only the atoms that differ
                         for (i, (x, y)) in atoms.iter().zip(&comp.output).enumerate() {
                             if x != y {
-                                println!("  atom {i}: in {:?}\n          C  {y:?}\n          R  {x:?}", comp.input[i]);
+                                println!(
+                                    "  atom {i}: in {:?}\n          C  {y:?}\n          R  {x:?}",
+                                    comp.input[i]
+                                );
                             }
                         }
                     }
@@ -79,7 +101,10 @@ fn main() {
             }
         };
         let mut flush = |pending: &mut Vec<Component>, record: &str| {
-            let isotopic = pending.iter().flat_map(|c| &c.input).any(|a| a.iso_atw_diff != 0 || a.num_iso_h.iter().any(|&x| x != 0));
+            let isotopic = pending
+                .iter()
+                .flat_map(|c| &c.input)
+                .any(|a| a.iso_atw_diff != 0 || a.num_iso_h.iter().any(|&x| x != 0));
             for comp in pending.drain(..) {
                 run(comp, record, isotopic);
             }
@@ -105,7 +130,9 @@ fn main() {
                     for t in rest.split(' ').skip(1) {
                         match t.split_once('=').unwrap() {
                             ("removed_protons", v) => comp.info.removed_protons = num(v),
-                            ("removed_iso", v) => comp.info.removed_iso.copy_from_slice(&list::<i32>(v)),
+                            ("removed_iso", v) => {
+                                comp.info.removed_iso.copy_from_slice(&list::<i32>(v))
+                            }
                             ("flags", v) => comp.info.flags = u32::from_str_radix(v, 16).unwrap(),
                             (k, _) => panic!("unknown key {k}"),
                         }
@@ -114,16 +141,26 @@ fn main() {
                 "T" => {
                     let f: Vec<&str> = rest.split(' ').collect();
                     let value = |s: &str| num::<u16>(s.split_once('=').unwrap().1);
-                    comp.info.groups.push(TGroup { id: num(f[0]), mobile: value(f[1]), negative: value(f[2]) });
+                    comp.info.groups.push(TGroup {
+                        id: num(f[0]),
+                        mobile: value(f[1]),
+                        negative: value(f[2]),
+                    });
                 }
-                "CHANGED" | "CANON" | "ORD" | "SYM" | "CT" | "TCT" | "GEOM" | "X" | "RH" | "STEREO" | "SC" | "SCI" | "SB" | "ISTEREO" | "ISC" | "ISCI" | "ISB" | "Y" | "RANKS" | "TRY" | "TIE" | "PAR" | "BPAR" | "CALC" | "CTD" | "CTC" | "CRANK" | "CPAR" | "CNL" | "CBPAR" | "RMV" => {}
+                "CHANGED" | "CANON" | "ORD" | "SYM" | "CT" | "TCT" | "GEOM" | "X" | "RH"
+                | "STEREO" | "SC" | "SCI" | "SB" | "ISTEREO" | "ISC" | "ISCI" | "ISB" | "Y"
+                | "RANKS" | "TRY" | "TIE" | "PAR" | "BPAR" | "CALC" | "CTD" | "CTC" | "CRANK"
+                | "CPAR" | "CNL" | "CBPAR" | "RMV" => {}
                 _ => panic!("unknown line {line:?}"),
             }
         }
         finish(&mut comp, &mut pending);
         flush(&mut pending, &record);
     }
-    println!("{same} of {total} components identical to C ({:.2}%); C leaves {c_unchanged} unchanged", 100.0 * same as f64 / total.max(1) as f64);
+    println!(
+        "{same} of {total} components identical to C ({:.2}%); C leaves {c_unchanged} unchanged",
+        100.0 * same as f64 / total.max(1) as f64
+    );
     for (class, n) in classes {
         println!("  differs first in {class}: {n}");
     }

@@ -36,7 +36,12 @@ pub struct Canon {
 #[derive(Debug)]
 pub struct TooComplex;
 
-fn ct_tokens(adj: &[Vec<usize>], rank: &[u16], order: &[usize], atoms: usize) -> (Vec<u16>, Vec<usize>) {
+fn ct_tokens(
+    adj: &[Vec<usize>],
+    rank: &[u16],
+    order: &[usize],
+    atoms: usize,
+) -> (Vec<u16>, Vec<usize>) {
     let mut out = Vec::new();
     let mut starts = Vec::with_capacity(atoms + 1);
     for (pos, &a) in order.iter().enumerate().take(atoms) {
@@ -136,7 +141,11 @@ fn cmp_levels(ct: &[u16], ends: &[usize], bct: &[u16], bends: &[usize]) -> Order
         let s = if j == 0 { 0 } else { ends[j - 1] };
         let (e, be) = (ends[j], bends[j]);
         if e != be {
-            return if e > be { Ordering::Greater } else { Ordering::Less };
+            return if e > be {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
         }
         let o = ct[s..e].cmp(&bct[s..be]);
         if o != Ordering::Equal {
@@ -158,7 +167,12 @@ impl Search<'_> {
         }
     }
 
-    fn run(&mut self, rank: Vec<u16>, order: Vec<usize>, mut ends: Vec<usize>) -> Result<(), TooComplex> {
+    fn run(
+        &mut self,
+        rank: Vec<u16>,
+        order: Vec<usize>,
+        mut ends: Vec<usize>,
+    ) -> Result<(), TooComplex> {
         self.nodes += 1;
         if self.nodes > self.limit {
             return Err(TooComplex);
@@ -191,7 +205,9 @@ impl Search<'_> {
                 hs.extend(order.iter().map(|&a| self.numi[a]));
             }
             // automorphisms from leaves equal to the first or to the best leaf
-            let same = |c: &[u16], h: &[u16], pass: Pass, ct: &[u16], hs: &[u16]| c == ct && (pass == Pass::Ct || h == hs);
+            let same = |c: &[u16], h: &[u16], pass: Pass, ct: &[u16], hs: &[u16]| {
+                c == ct && (pass == Pass::Ct || h == hs)
+            };
             if let Some((fct, fhs, ford)) = self.first.clone() {
                 if same(&fct, &fhs, self.pass, &ct, &hs) {
                     self.add_gen(&ford, &order);
@@ -211,7 +227,14 @@ impl Search<'_> {
                 (Some(b), Pass::H) => hs < b.hs,
             };
             if better {
-                self.best = Some(Best { ct, starts, ends, hs, rank, order });
+                self.best = Some(Best {
+                    ct,
+                    starts,
+                    ends,
+                    hs,
+                    rank,
+                    order,
+                });
             }
             return Ok(());
         }
@@ -283,7 +306,14 @@ fn discrete_prefix(rank: &[u16], order: &[usize]) -> usize {
 
 /// Individualise `v` (member of the cell at positions `i..r`): it moves to the front of the cell and
 /// gets the cell's first rank; then refine.
-fn child_partition(adj: &[Vec<usize>], rank: &[u16], order: &[usize], i: usize, r: usize, v: usize) -> (Vec<u16>, Vec<usize>) {
+fn child_partition(
+    adj: &[Vec<usize>],
+    rank: &[u16],
+    order: &[usize],
+    i: usize,
+    r: usize,
+    v: usize,
+) -> (Vec<u16>, Vec<usize>) {
     let mut rk = rank.to_vec();
     let mut od = order.to_vec();
     let pos = od[i..r].iter().position(|&a| a == v).unwrap() + i;
@@ -332,7 +362,12 @@ struct AutCtx<'a> {
 
 impl AutCtx<'_> {
     /// Search the subtree below the partition for a leaf whose CT equals the first leaf's.
-    fn find_equal(&mut self, rank: Vec<u16>, order: Vec<usize>, path: &mut Vec<usize>) -> Result<Option<Vec<usize>>, TooComplex> {
+    fn find_equal(
+        &mut self,
+        rank: Vec<u16>,
+        order: Vec<usize>,
+        path: &mut Vec<usize>,
+    ) -> Result<Option<Vec<usize>>, TooComplex> {
         self.nodes += 1;
         if self.nodes > 2_000_000 {
             return Err(TooComplex);
@@ -376,7 +411,11 @@ impl AutCtx<'_> {
 }
 
 /// Generators of the automorphism group of the graph that preserve the starting partition.
-fn automorphism_generators(adj: &[Vec<usize>], rank0: &[u16], order0: &[usize]) -> Result<Vec<Vec<usize>>, TooComplex> {
+fn automorphism_generators(
+    adj: &[Vec<usize>],
+    rank0: &[u16],
+    order0: &[usize],
+) -> Result<Vec<Vec<usize>>, TooComplex> {
     let n = adj.len();
     struct Level {
         rank: Vec<u16>,
@@ -402,11 +441,23 @@ fn automorphism_generators(adj: &[Vec<usize>], rank0: &[u16], order0: &[usize]) 
         cell.sort_unstable();
         let w = cell[0];
         let (rk, od) = child_partition(adj, &rank, &order, i, r, w);
-        levels.push(Level { rank: std::mem::replace(&mut rank, rk), order: std::mem::replace(&mut order, od), i, r, cell });
+        levels.push(Level {
+            rank: std::mem::replace(&mut rank, rk),
+            order: std::mem::replace(&mut order, od),
+            i,
+            r,
+            cell,
+        });
     }
     let (zeta_ct, zeta_starts) = ct_tokens(adj, &rank, &order, n);
     let zeta_order = order;
-    let mut ctx = AutCtx { adj, zeta_ct, zeta_starts, gens: Vec::new(), nodes: 0 };
+    let mut ctx = AutCtx {
+        adj,
+        zeta_ct,
+        zeta_starts,
+        gens: Vec::new(),
+        nodes: 0,
+    };
     for lvl in (0..levels.len()).rev() {
         let path_prefix: Vec<usize> = levels[..lvl].iter().map(|l| l.cell[0]).collect();
         let w = levels[lvl].cell[0];
@@ -435,7 +486,10 @@ fn automorphism_generators(adj: &[Vec<usize>], rank0: &[u16], order0: &[usize]) 
 }
 
 /// Generators of the automorphism group of the graph coloured with `inv`.
-pub(crate) fn symmetries(adj: &[Vec<usize>], inv: &[Vec<u32>]) -> Result<Vec<Vec<usize>>, TooComplex> {
+pub(crate) fn symmetries(
+    adj: &[Vec<usize>],
+    inv: &[Vec<u32>],
+) -> Result<Vec<Vec<usize>>, TooComplex> {
     let n = adj.len();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| inv[a].cmp(&inv[b]).then(a.cmp(&b)));
@@ -465,17 +519,30 @@ pub(crate) fn symmetries(adj: &[Vec<usize>], inv: &[Vec<u32>]) -> Result<Vec<Vec
 ///    number of each orbit) is finer than the starting partition, canonicalise again from it;
 /// 3. if atoms of one orbit carry different H counts, search the leaves with the same CT for the
 ///    smallest H layer.
-pub fn canonicalize(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16]) -> Result<Canon, TooComplex> {
+pub fn canonicalize(
+    adj: &[Vec<usize>],
+    inv: &[Vec<u32>],
+    numh: &[u16],
+) -> Result<Canon, TooComplex> {
     canonicalize_ex(adj, inv, numh).map(|x| x.0)
 }
 
 /// Like [`canonicalize`], also returning the partition (rank, order) the final search started from.
-pub fn canonicalize_ex(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16]) -> Result<(Canon, Vec<u16>, Vec<usize>), TooComplex> {
+pub fn canonicalize_ex(
+    adj: &[Vec<usize>],
+    inv: &[Vec<u32>],
+    numh: &[u16],
+) -> Result<(Canon, Vec<u16>, Vec<usize>), TooComplex> {
     canonicalize_exi(adj, inv, numh, &[])
 }
 
 /// With an isotopic-shift vector `numi` (compared after the H layer; empty = none).
-pub fn canonicalize_exi(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi: &[u16]) -> Result<(Canon, Vec<u16>, Vec<usize>), TooComplex> {
+pub fn canonicalize_exi(
+    adj: &[Vec<usize>],
+    inv: &[Vec<u32>],
+    numh: &[u16],
+    numi: &[u16],
+) -> Result<(Canon, Vec<u16>, Vec<usize>), TooComplex> {
     let n = adj.len();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| inv[a].cmp(&inv[b]).then(a.cmp(&b)));
@@ -492,7 +559,19 @@ pub fn canonicalize_exi(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi
         i = s;
     }
     refine(adj, &mut rank, &mut order);
-    let new = |pass, target| Search { adj, numh, numi, pass, target, best: None, first: None, gens: Vec::new(), path: Vec::new(), nodes: 0, limit: 400_000 };
+    let new = |pass, target| Search {
+        adj,
+        numh,
+        numi,
+        pass,
+        target,
+        best: None,
+        first: None,
+        gens: Vec::new(),
+        path: Vec::new(),
+        nodes: 0,
+        limit: 400_000,
+    };
 
     let mut s1 = new(Pass::Ct, None);
     s1.run(rank.clone(), order.clone(), Vec::new())?;
@@ -526,7 +605,11 @@ pub fn canonicalize_exi(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi
         e = s;
     }
     let changed = changed_symm || rank1 != rank;
-    let (start_rank, start_order) = if changed { (rank1, order1) } else { (rank, order) };
+    let (start_rank, start_order) = if changed {
+        (rank1, order1)
+    } else {
+        (rank, order)
+    };
     let b2 = if changed {
         let mut s = new(Pass::Ct, None);
         s.run(start_rank.clone(), start_order.clone(), Vec::new())?;
@@ -550,5 +633,15 @@ pub fn canonicalize_exi(adj: &[Vec<usize>], inv: &[Vec<u32>], numh: &[u16], numi
     } else {
         b2
     };
-    Ok((Canon { canon_rank: b.rank, order: b.order, ct: b.ct, symm, bare_symm: Vec::new() }, start_rank, start_order))
+    Ok((
+        Canon {
+            canon_rank: b.rank,
+            order: b.order,
+            ct: b.ct,
+            symm,
+            bare_symm: Vec::new(),
+        },
+        start_rank,
+        start_order,
+    ))
 }

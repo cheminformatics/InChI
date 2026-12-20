@@ -73,7 +73,9 @@ pub struct SdfReader<'a> {
 
 impl<'a> SdfReader<'a> {
     pub fn new(data: &'a [u8]) -> Self {
-        Self { src: LineSource::new(data) }
+        Self {
+            src: LineSource::new(data),
+        }
     }
     pub fn at_eof(&self) -> bool {
         self.src.at_eof()
@@ -162,7 +164,11 @@ fn read_data_lines(src: &mut LineSource<'_>) -> (Option<Molecule>, i32) {
     mol.atoms = vec![Atom::default(); mol.n_atoms.max(1) as usize];
 
     // Atoms block
-    retcode = if is_v3000 { v3000::read_atoms(src, &mut mol, 0) } else { read_atoms(src, &mut mol, 0) };
+    retcode = if is_v3000 {
+        v3000::read_atoms(src, &mut mol, 0)
+    } else {
+        read_atoms(src, &mut mol, 0)
+    };
     if retcode != 0 {
         if retcode < 0 {
             retcode = -retcode;
@@ -188,7 +194,11 @@ fn read_data_lines(src: &mut LineSource<'_>) -> (Option<Molecule>, i32) {
                 retcode = -retcode;
                 data_ended = true;
             }
-            retcode = if prevcode != 0 { prevcode } else { retcode + 40 };
+            retcode = if prevcode != 0 {
+                prevcode
+            } else {
+                retcode + 40
+            };
         }
         if is_v3000 {
             retcode = v3000::read_tail_of_ctab(src, &mut mol, retcode);
@@ -197,7 +207,11 @@ fn read_data_lines(src: &mut LineSource<'_>) -> (Option<Molecule>, i32) {
                     retcode = -retcode;
                     data_ended = true;
                 }
-                retcode = if prevcode != 0 { prevcode } else { retcode + 70 };
+                retcode = if prevcode != 0 {
+                    prevcode
+                } else {
+                    retcode + 70
+                };
             }
         }
     }
@@ -207,7 +221,11 @@ fn read_data_lines(src: &mut LineSource<'_>) -> (Option<Molecule>, i32) {
     if !data_ended {
         retcode = read_stext(src, &mol, retcode);
         if retcode != 0 {
-            retcode = if prevcode != 0 { prevcode } else { retcode + 50 };
+            retcode = if prevcode != 0 {
+                prevcode
+            } else {
+                retcode + 50
+            };
         }
     }
     prevcode = retcode;
@@ -220,7 +238,11 @@ fn read_data_lines(src: &mut LineSource<'_>) -> (Option<Molecule>, i32) {
                 retcode = -retcode;
                 data_ended = true;
             }
-            retcode = if prevcode != 0 { prevcode } else { retcode + 60 };
+            retcode = if prevcode != 0 {
+                prevcode
+            } else {
+                retcode + 60
+            };
         }
     }
 
@@ -256,15 +278,21 @@ fn read_data_lines(src: &mut LineSource<'_>) -> (Option<Molecule>, i32) {
 
 /// `MolfileReadHeaderLines`: returns 0, 1, 3 or 7.
 fn read_header(src: &mut LineSource<'_>, hdr: &mut Header) -> i32 {
-    let Some(mut l1) = src.fgets_lf() else { return 1 };
+    let Some(mut l1) = src.fgets_lf() else {
+        return 1;
+    };
     l1.remove_one_lf();
     hdr.molname = Cursor::new(l1.bytes()).read_string(200).0;
 
-    let Some(mut l2) = src.fgets_lf() else { return 3 };
+    let Some(mut l2) = src.fgets_lf() else {
+        return 3;
+    };
     l2.remove_one_lf();
     hdr.line2 = Cursor::new(l2.bytes()).read_string(200).0;
 
-    let Some(mut l3) = src.fgets_lf() else { return 7 };
+    let Some(mut l3) = src.fgets_lf() else {
+        return 7;
+    };
     l3.remove_one_lf();
     hdr.comment = Cursor::new(l3.bytes()).read_string(80).0;
     0
@@ -272,7 +300,9 @@ fn read_header(src: &mut LineSource<'_>, hdr: &mut Header) -> i32 {
 
 /// `MolfileReadCountsLine`: returns 0, 1 or 3.
 fn read_counts(src: &mut LineSource<'_>, mol: &mut Molecule) -> i32 {
-    let Some(mut line) = src.fgets_lf() else { return 1 };
+    let Some(mut line) = src.fgets_lf() else {
+        return 1;
+    };
     line.remove_one_lf();
     let mut c = Cursor::new(line.bytes());
     // n_atoms / n_bonds are C `int`s filled through an `S_SHORT*`: only the low 16 bits are written.
@@ -621,7 +651,11 @@ fn read_props(src: &mut LineSource<'_>, mol: &mut Molecule, mut err: i32) -> i32
                 } else {
                     atom.mass_difference = 0;
                 }
-                atom.symbol = if p.len() < 6 { lossy(&p) } else { "???".to_string() };
+                atom.symbol = if p.len() < 6 {
+                    lossy(&p)
+                } else {
+                    "???".to_string()
+                };
                 atom.aliased = atom.aliased.wrapping_add(1);
             }
             skip_lines = 0;
@@ -704,7 +738,13 @@ fn read_props(src: &mut LineSource<'_>, mol: &mut Molecule, mut err: i32) -> i32
                     atoms[j] = a.value;
                     vals[j] = v.value;
                     let (lo, hi) = if is_chg { (-15, 15) } else { (0, 3) };
-                    if a.ret < 0 || v.ret < 0 || atoms[j] <= 0 || atoms[j] > i64::from(num_atoms) || vals[j] < lo || vals[j] > hi {
+                    if a.ret < 0
+                        || v.ret < 0
+                        || atoms[j] <= 0
+                        || atoms[j] > i64::from(num_atoms)
+                        || vals[j] < lo
+                        || vals[j] > hi
+                    {
                         error = true;
                         break;
                     }
@@ -712,7 +752,11 @@ fn read_props(src: &mut LineSource<'_>, mol: &mut Molecule, mut err: i32) -> i32
                 if error {
                     continue; // "not recognized": ignored
                 }
-                let flag = if is_chg { &mut charge_enc } else { &mut radical_enc };
+                let flag = if is_chg {
+                    &mut charge_enc
+                } else {
+                    &mut radical_enc
+                };
                 if *flag == -1 {
                     for a in mol.atoms.iter_mut().take(num_atoms.max(0) as usize) {
                         if a.aliased == 0 {
@@ -870,12 +914,18 @@ mod tests {
         assert_eq!((m.n_atoms, m.n_bonds), (3, 2));
         assert_eq!(m.header.molname, b"ethanol");
         assert_eq!(m.atoms[2].symbol, "O");
-        assert_eq!((m.bonds[1].atnum1, m.bonds[1].atnum2, m.bonds[1].bond_type), (2, 3, 1));
+        assert_eq!(
+            (m.bonds[1].atnum1, m.bonds[1].atnum2, m.bonds[1].bond_type),
+            (2, 3, 1)
+        );
     }
 
     #[test]
     fn charge_isotope_and_alias_lines() {
-        let s = ETHANOL.replace("M  END", "M  CHG  1   3  -1\nM  ISO  1   1  13\nA    2\nCl+\nM  END");
+        let s = ETHANOL.replace(
+            "M  END",
+            "M  CHG  1   3  -1\nM  ISO  1   1  13\nA    2\nCl+\nM  END",
+        );
         let m = read(&s).molecule.unwrap();
         assert_eq!(m.atoms[2].charge, -1);
         assert_eq!(m.atoms[0].mass_difference, 1); // 13 - 12
@@ -917,7 +967,7 @@ mod tests {
         assert_eq!(m.atoms[1].charge, 1);
         assert_eq!(m.atoms[2].mass_difference, 2); // 18 - 16
         assert_eq!(m.bonds[1].bond_stereo, 6); // CFG=3 (down) -> V2000 convention 6
-        // missing END CTAB -> 1 + 70
+                                               // missing END CTAB -> 1 + 70
         let bad = V3000_ETHANOL.replace("M  V30 END CTAB\n", "");
         assert_eq!(read(&bad).err, 71);
     }

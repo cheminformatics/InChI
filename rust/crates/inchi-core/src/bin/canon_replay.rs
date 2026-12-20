@@ -24,7 +24,12 @@ fn main() {
     let mut n = Counts::default();
     for path in &args {
         let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let (mut atoms, mut info, mut ct, mut sym) = (Vec::<Atom>::new(), NormInfo::default(), Vec::new(), Vec::new());
+        let (mut atoms, mut info, mut ct, mut sym) = (
+            Vec::<Atom>::new(),
+            NormInfo::default(),
+            Vec::new(),
+            Vec::new(),
+        );
         let (mut record, mut output, mut tautomeric) = (String::new(), false, false);
         for line in std::io::BufReader::new(file).lines() {
             let line = line.unwrap();
@@ -42,7 +47,11 @@ fn main() {
                 "T" => {
                     let f: Vec<&str> = rest.split(' ').collect();
                     let value = |s: &str| num::<u16>(s.split_once('=').unwrap().1);
-                    info.groups.push(TGroup { id: num(f[0]), mobile: value(f[1]), negative: value(f[2]) });
+                    info.groups.push(TGroup {
+                        id: num(f[0]),
+                        mobile: value(f[1]),
+                        negative: value(f[2]),
+                    });
                 }
                 // pass 1 is the mobile-H structure that Standard InChI reports
                 "CANON" => tautomeric = rest.starts_with("1 "),
@@ -68,7 +77,10 @@ fn main() {
                     };
                     let count = n.classes.entry(class.clone()).or_default();
                     if verbose && *count == 0 {
-                        let r = tables.as_ref().ok().map(|t| (&t.connections, &t.groups, &t.symmetry));
+                        let r = tables
+                            .as_ref()
+                            .ok()
+                            .map(|t| (&t.connections, &t.groups, &t.symmetry));
                         println!("first {class}: {path} record {record}\n  C {ct:?} {groups:?} {sym:?}\n  R {r:?}");
                     }
                     *count += 1;
@@ -77,7 +89,12 @@ fn main() {
             }
         }
     }
-    println!("{} of {} components with C's tables ({:.3}%)", n.same, n.total, 100.0 * n.same as f64 / n.total.max(1) as f64);
+    println!(
+        "{} of {} components with C's tables ({:.3}%)",
+        n.same,
+        n.total,
+        100.0 * n.same as f64 / n.total.max(1) as f64
+    );
     for (class, count) in n.classes {
         println!("  {class}: {count}");
     }

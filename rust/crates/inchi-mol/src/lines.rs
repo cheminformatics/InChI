@@ -26,7 +26,9 @@ impl Default for Line {
 
 impl Line {
     fn zeroed() -> Self {
-        Self { buf: [0; INPLINELEN] }
+        Self {
+            buf: [0; INPLINELEN],
+        }
     }
     /// `strlen(line)`
     pub fn len(&self) -> usize {
@@ -94,7 +96,11 @@ pub struct LineSource<'a> {
 
 impl<'a> LineSource<'a> {
     pub fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0, eof_hit: false }
+        Self {
+            data,
+            pos: 0,
+            eof_hit: false,
+        }
     }
 
     /// Equivalent of C `feof()` on the underlying stream.

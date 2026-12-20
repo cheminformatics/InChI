@@ -4,7 +4,10 @@
 
 use super::alt_bonds::merged_bond_type;
 use super::atom_type::{self as t, classify, get_atom_charge_type, tot, Totals};
-use super::bns::{Bns, Edge, Vertex, MAX_BOND_EDGE_CAP, VERT_ACID, VERT_C_GROUP, VERT_C_NEGATIVE, VERT_C_POINT, VERT_ENDPOINT, VERT_TGROUP};
+use super::bns::{
+    Bns, Edge, Vertex, MAX_BOND_EDGE_CAP, VERT_ACID, VERT_C_GROUP, VERT_C_NEGATIVE, VERT_C_POINT,
+    VERT_ENDPOINT, VERT_TGROUP,
+};
 use super::protons::remove_proton;
 use super::{search, Atom, NormInfo};
 
@@ -18,20 +21,44 @@ const fn bits(list: &[usize]) -> u32 {
     m
 }
 
-const MSK_NP: u32 = bits(&[tot::NP_PLUS, tot::NP_PROTON, tot::NP_H, tot::N_MINUS, tot::NP]);
+const MSK_NP: u32 = bits(&[
+    tot::NP_PLUS,
+    tot::NP_PROTON,
+    tot::NP_H,
+    tot::N_MINUS,
+    tot::NP,
+]);
 const MSK_OS: u32 = bits(&[
-    tot::COH, tot::CSH, tot::ZOH, tot::OOH, tot::ZOOH, tot::NOH, tot::N_OH, tot::CO, tot::ZO, tot::NO, tot::N_O,
-    tot::CO_MINUS, tot::CS_MINUS, tot::ZO_MINUS, tot::OO_MINUS, tot::ZOO_MINUS, tot::NO_MINUS, tot::N_O_MINUS,
+    tot::COH,
+    tot::CSH,
+    tot::ZOH,
+    tot::OOH,
+    tot::ZOOH,
+    tot::NOH,
+    tot::N_OH,
+    tot::CO,
+    tot::ZO,
+    tot::NO,
+    tot::N_O,
+    tot::CO_MINUS,
+    tot::CS_MINUS,
+    tot::ZO_MINUS,
+    tot::OO_MINUS,
+    tot::ZOO_MINUS,
+    tot::NO_MINUS,
+    tot::N_O_MINUS,
 ]);
 const MSK_ACID: u32 = bits(&[tot::CO, tot::NO]);
 const TYP_N: u16 = t::ATT_ATOM_N;
-const TYP_OS: u16 = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_OTHER_ZO;
+const TYP_OS: u16 =
+    t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO | t::ATT_OTHER_ZO;
 const TYP_ACID: u16 = t::ATT_ACIDIC_CO | t::ATT_NO;
 const KNOWN_ACIDIC: u16 = t::ATT_ACIDIC_CO | t::ATT_ACIDIC_S | t::ATT_OO | t::ATT_ZOO | t::ATT_NO;
 
 /// `bIsAtomTypeHard`
 pub(super) fn is_type(atoms: &[Atom], i: usize, types: u16, mask: u32) -> bool {
-    get_atom_charge_type(atoms, i, None, 0) & types != 0 && classify(atoms, i).mask.is_some_and(|m| m & mask != 0)
+    get_atom_charge_type(atoms, i, None, 0) & types != 0
+        && classify(atoms, i).mask.is_some_and(|m| m & mask != 0)
 }
 
 pub(super) const POS: (u16, u32) = (TYP_N, MSK_NP);
@@ -40,7 +67,16 @@ pub(super) const NEG: (u16, u32) = (TYP_N | TYP_OS, MSK_NP | MSK_OS);
 fn add_edge(net: &mut Bns, atom: usize, group: usize, cap: i32, flow: i32) {
     let e = net.edge.len();
     let neigh_ord = [net.vert[atom].iedge.len(), net.vert[group].iedge.len()];
-    net.edge.push(Edge { neighbor1: atom, neighbor12: atom ^ group, neigh_ord, flow, flow0: flow, cap, cap0: cap, ..Edge::default() });
+    net.edge.push(Edge {
+        neighbor1: atom,
+        neighbor12: atom ^ group,
+        neigh_ord,
+        flow,
+        flow0: flow,
+        cap,
+        cap0: cap,
+        ..Edge::default()
+    });
     net.vert[atom].iedge.push(e);
     net.vert[group].iedge.push(e);
     for v in [atom, group] {
@@ -55,26 +91,44 @@ fn open_bonds(net: &mut Bns, atom: usize) {
         let e = net.vert[atom].iedge[k];
         let other = net.edge[e].other(atom);
         if net.edge[e].cap == 0 && other < net.num_atoms && net.vert[other].st_edge.cap >= 1 {
-            net.edge[e].cap = net.vert[other].st_edge.cap.min(net.vert[atom].st_edge.cap).min(MAX_BOND_EDGE_CAP);
+            net.edge[e].cap = net.vert[other]
+                .st_edge
+                .cap
+                .min(net.vert[atom].st_edge.cap)
+                .min(MAX_BOND_EDGE_CAP);
         }
     }
 }
 
 /// `CreateCGroupInBnStruct`: returns the group's vertex, if it has members.
-fn add_c_group(net: &mut Bns, atoms: &[Atom], (types, mask): (u16, u32), charge: i8) -> Option<usize> {
-    let members: Vec<usize> = (0..atoms.len()).filter(|&i| is_type(atoms, i, types, mask)).collect();
+fn add_c_group(
+    net: &mut Bns,
+    atoms: &[Atom],
+    (types, mask): (u16, u32),
+    charge: i8,
+) -> Option<usize> {
+    let members: Vec<usize> = (0..atoms.len())
+        .filter(|&i| is_type(atoms, i, types, mask))
+        .collect();
     if members.is_empty() {
         return None;
     }
     let group = net.vert.len();
     let typ = VERT_C_GROUP | if charge < 0 { VERT_C_NEGATIVE } else { 0 };
-    net.vert.push(Vertex { typ, ..Vertex::default() });
+    net.vert.push(Vertex {
+        typ,
+        ..Vertex::default()
+    });
     for i in members {
         net.vert[i].typ |= VERT_C_POINT;
         if charge < 0 && get_atom_charge_type(atoms, i, None, 0) & KNOWN_ACIDIC != 0 {
             net.vert[i].typ |= VERT_ACID;
         }
-        let flow = if charge > 0 { atoms[i].charge != 1 } else { atoms[i].charge == -1 } as i32;
+        let flow = if charge > 0 {
+            atoms[i].charge != 1
+        } else {
+            atoms[i].charge == -1
+        } as i32;
         for v in [i, group] {
             net.vert[v].st_edge.flow += flow;
             net.vert[v].st_edge.cap += flow;
@@ -90,12 +144,17 @@ fn add_c_group(net: &mut Bns, atoms: &[Atom], (types, mask): (u16, u32), charge:
 
 /// `CreateTGroupInBnStruct`
 fn add_t_group(net: &mut Bns, atoms: &[Atom], (types, mask): (u16, u32)) -> Option<usize> {
-    let members: Vec<usize> = (0..atoms.len()).filter(|&i| is_type(atoms, i, types, mask)).collect();
+    let members: Vec<usize> = (0..atoms.len())
+        .filter(|&i| is_type(atoms, i, types, mask))
+        .collect();
     if members.is_empty() {
         return None;
     }
     let group = net.vert.len();
-    net.vert.push(Vertex { typ: VERT_TGROUP, ..Vertex::default() });
+    net.vert.push(Vertex {
+        typ: VERT_TGROUP,
+        ..Vertex::default()
+    });
     for i in members {
         let a = &atoms[i];
         let neutral = a.chem_bonds_valence as i32 + a.num_h as i32 - a.charge as i32;
@@ -169,11 +228,16 @@ impl Moves<'_> {
             e.pass = 0;
         }
         // radicals stay where they are: their free valences cannot end the path
-        let radicals: Vec<(usize, i32)> = net.vert.iter_mut().enumerate().filter_map(|(v, x)| {
-            let free = x.st_edge.cap - x.st_edge.flow;
-            x.st_edge.cap -= free.max(0);
-            (free > 0).then_some((v, free))
-        }).collect();
+        let radicals: Vec<(usize, i32)> = net
+            .vert
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(v, x)| {
+                let free = x.st_edge.cap - x.st_edge.flow;
+                x.st_edge.cap -= free.max(0);
+                (free > 0).then_some((v, free))
+            })
+            .collect();
         let old_cap = net.vert[single].st_edge.cap;
         let mut dots = net.add_vertex(double, 1);
         dots += net.add_st_cap(single, double, false);
@@ -264,7 +328,8 @@ impl Moves<'_> {
         }
         for i in 0..n {
             if change[i].is_some() {
-                self.atoms[i].at_type = get_atom_charge_type(self.atoms, i, Some(&mut *self.totals), -2);
+                self.atoms[i].at_type =
+                    get_atom_charge_type(self.atoms, i, Some(&mut *self.totals), -2);
             }
         }
         // `EliminatePlusMinusChargeAmbiguity`: (+)--N==(-) is the same as (+)==N--(-)
@@ -275,10 +340,14 @@ impl Moves<'_> {
             let find = |negative: bool| {
                 net.vert[i].iedge.iter().copied().rev().find(|&e| {
                     let v = net.edge[e].other(i);
-                    v >= n && net.vert[v].typ & VERT_C_GROUP != 0 && (net.vert[v].typ & VERT_C_NEGATIVE != 0) == negative
+                    v >= n
+                        && net.vert[v].typ & VERT_C_GROUP != 0
+                        && (net.vert[v].typ & VERT_C_NEGATIVE != 0) == negative
                 })
             };
-            let (Some(pos), Some(neg)) = (find(false), find(true)) else { continue };
+            let (Some(pos), Some(neg)) = (find(false), find(true)) else {
+                continue;
+            };
             let d = net.edge[neg].flow - net.edge[pos].flow;
             if d <= 0 {
                 continue;
@@ -343,9 +412,21 @@ pub(super) enum Kind {
 }
 
 /// Returns the number of protons moved into place and the number of charges cancelled.
-pub(super) fn run(kind: Kind, net: &mut Bns, atoms: &mut [Atom], totals: &mut Totals, info: &mut NormInfo) -> (i32, i32) {
+pub(super) fn run(
+    kind: Kind,
+    net: &mut Bns,
+    atoms: &mut [Atom],
+    totals: &mut Totals,
+    info: &mut NormInfo,
+) -> (i32, i32) {
     let (vertices, edges) = (net.vert.len(), net.edge.len());
-    let mut m = Moves { net, atoms, totals, info, neutralized: 0 };
+    let mut m = Moves {
+        net,
+        atoms,
+        totals,
+        info,
+        neutralized: 0,
+    };
     let acid = (TYP_ACID, MSK_ACID);
     let not_acid = (NEG.0, NEG.1 & !MSK_ACID);
     let moved = match kind {

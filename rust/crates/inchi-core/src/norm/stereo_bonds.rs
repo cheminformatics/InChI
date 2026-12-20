@@ -33,14 +33,21 @@ struct Bond {
 
 fn bonds(atoms: &[Atom]) -> (Vec<Bond>, Vec<Vec<usize>>) {
     let mut list = Vec::new();
-    let mut adj: Vec<Vec<usize>> = atoms.iter().map(|a| vec![usize::MAX; a.neighbor.len()]).collect();
+    let mut adj: Vec<Vec<usize>> = atoms
+        .iter()
+        .map(|a| vec![usize::MAX; a.neighbor.len()])
+        .collect();
     for (i, a) in atoms.iter().enumerate() {
         for (j, &n) in a.neighbor.iter().enumerate() {
             let n = n as usize;
             if n < i {
                 continue;
             }
-            let k = atoms[n].neighbor.iter().position(|&x| x as usize == i).expect("symmetric neighbour lists");
+            let k = atoms[n]
+                .neighbor
+                .iter()
+                .position(|&x| x as usize == i)
+                .expect("symmetric neighbour lists");
             let mut t = a.bond_type[j] & TYPE_MASK;
             if a.endpoint != 0 || atoms[n].endpoint != 0 {
                 t = 0;
@@ -53,7 +60,13 @@ fn bonds(atoms: &[Atom]) -> (Vec<Bond>, Vec<Vec<usize>>) {
             };
             adj[i][j] = list.len();
             adj[n][k] = list.len();
-            list.push(Bond { a: i, b: n, ord: [j, k], kind, atoms_in_block: 0 });
+            list.push(Bond {
+                a: i,
+                b: n,
+                ord: [j, k],
+                kind,
+                atoms_in_block: 0,
+            });
         }
     }
     (list, adj)

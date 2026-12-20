@@ -24,7 +24,12 @@ const NEUTRAL: u8 = 16;
 /// `bCanBeACPoint` for a +1 charge that raises the valence by one: the subtype if the atom can hold or take it.
 fn subtype(a: &Atom, neutral_valence: i32) -> Option<u8> {
     let endpoint = get_endpoint_valence(a.el_number) != 0;
-    let (charge, valence, cbv, h) = (a.charge as i32, a.neighbor.len() as i32, a.chem_bonds_valence as i32, a.num_h as i32);
+    let (charge, valence, cbv, h) = (
+        a.charge as i32,
+        a.neighbor.len() as i32,
+        a.chem_bonds_valence as i32,
+        a.num_h as i32,
+    );
     // (the donor without a double bond is recorded by C but not accepted)
     if charge == 1 && valence == cbv && h != 0 {
         return None;
@@ -36,7 +41,11 @@ fn subtype(a: &Atom, neutral_valence: i32) -> Option<u8> {
         }
         let bonds = valence + h;
         return if bonds == neutral_valence {
-            Some(if valence == neutral_valence || !endpoint { CHARGED_NON_TAUT } else { H_DONOR | P_DONOR })
+            Some(if valence == neutral_valence || !endpoint {
+                CHARGED_NON_TAUT
+            } else {
+                H_DONOR | P_DONOR
+            })
         } else if bonds == neutral_valence - 1 {
             Some(match (endpoint, h != 0) {
                 (false, _) => CHARGED_NON_TAUT,
@@ -134,7 +143,10 @@ fn alt_path(bns: &Bns, atoms: &mut [Atom], double: usize, single: usize) -> Opti
         return None;
     }
     let changed = mark_path_bonds(&net, atoms);
-    Some(PathTest { changed, delta: 2 * ret - dots })
+    Some(PathTest {
+        changed,
+        delta: 2 * ret - dots,
+    })
 }
 
 /// `SetBondsFromBnStructFlow` in the alternating-bond mode: mark the bonds whose flow the search changed.
@@ -162,7 +174,11 @@ fn register(groups: &mut Vec<Group>, atoms: &mut [Atom], p1: usize, p2: usize) {
         if atoms[p1].c_point == 0 {
             let number = groups.iter().map(|g| g.number).max().unwrap_or(0) + 1;
             let charged = (atoms[p1].charge == 1) as usize + (atoms[p2].charge == 1) as usize;
-            groups.push(Group { number, points: 2, charged });
+            groups.push(Group {
+                number,
+                points: 2,
+                charged,
+            });
             atoms[p1].c_point = number as _;
             atoms[p2].c_point = number as _;
         }
@@ -173,7 +189,12 @@ fn register(groups: &mut Vec<Group>, atoms: &mut [Atom], p1: usize, p2: usize) {
     }
     let number = atoms[p2].c_point as usize;
     let kept = atoms[p1].c_point as usize;
-    let find = |groups: &[Group], n: usize| groups.iter().position(|g| g.number == n).expect("charge group");
+    let find = |groups: &[Group], n: usize| {
+        groups
+            .iter()
+            .position(|g| g.number == n)
+            .expect("charge group")
+    };
     if kept == 0 {
         atoms[p1].c_point = atoms[p2].c_point;
         let i = find(groups, number);
@@ -223,12 +244,25 @@ pub(super) fn add_to_network(bns: &mut Bns, atoms: &[Atom], groups: &[Group]) {
             let e = bns.vert[i].iedge[k];
             let other = bns.edge[e].other(i);
             if bns.edge[e].cap == 0 && other < bns.num_atoms && bns.vert[other].st_edge.cap >= 1 {
-                bns.edge[e].cap = bns.vert[other].st_edge.cap.min(bns.vert[i].st_edge.cap).min(MAX_BOND_EDGE_CAP);
+                bns.edge[e].cap = bns.vert[other]
+                    .st_edge
+                    .cap
+                    .min(bns.vert[i].st_edge.cap)
+                    .min(MAX_BOND_EDGE_CAP);
             }
         }
         let e = bns.edge.len();
         let neigh_ord = [bns.vert[i].iedge.len(), bns.vert[group].iedge.len()];
-        bns.edge.push(Edge { neighbor1: i, neighbor12: i ^ group, neigh_ord, flow, flow0: flow, cap: 1, cap0: 1, ..Edge::default() });
+        bns.edge.push(Edge {
+            neighbor1: i,
+            neighbor12: i ^ group,
+            neigh_ord,
+            flow,
+            flow0: flow,
+            cap: 1,
+            cap0: 1,
+            ..Edge::default()
+        });
         bns.vert[i].iedge.push(e);
         bns.vert[group].iedge.push(e);
     }
@@ -246,7 +280,9 @@ impl Search {
     /// `MarkChargeGroups`: returns the number of path tests that changed bond types.
     pub(super) fn mark(&mut self, bns: &Bns, atoms: &mut [Atom]) -> usize {
         if self.none_left || self.candidates.is_empty() {
-            self.candidates = (0..atoms.len()).filter_map(|i| charge_type(atoms, i).map(|(t, s)| (t, s, i))).collect();
+            self.candidates = (0..atoms.len())
+                .filter_map(|i| charge_type(atoms, i).map(|(t, s)| (t, s, i)))
+                .collect();
             self.none_left = false;
             if self.candidates.len() <= 1 {
                 self.candidates.clear();
@@ -316,9 +352,24 @@ pub(super) fn mark_charge_groups(search: &mut Search, bns: &mut Bns, atoms: &mut
 pub(super) fn add_probe(net: &mut Bns, double: usize, single: usize) -> i32 {
     let (new_vertex, new_edge) = (net.vert.len(), net.edge.len());
     let ord = net.vert[double].iedge.len();
-    net.edge.push(Edge { neighbor1: double, neighbor12: double ^ new_vertex, neigh_ord: [ord, 0], cap: 1, cap0: 1, ..Edge::default() });
+    net.edge.push(Edge {
+        neighbor1: double,
+        neighbor12: double ^ new_vertex,
+        neigh_ord: [ord, 0],
+        cap: 1,
+        cap0: 1,
+        ..Edge::default()
+    });
     net.vert[double].iedge.push(new_edge);
-    net.vert.push(Vertex { st_edge: StEdge { cap: 1, cap0: 1, ..StEdge::default() }, typ: VERT_TEMP, iedge: vec![new_edge] });
+    net.vert.push(Vertex {
+        st_edge: StEdge {
+            cap: 1,
+            cap0: 1,
+            ..StEdge::default()
+        },
+        typ: VERT_TEMP,
+        iedge: vec![new_edge],
+    });
     net.vert[single].st_edge.cap += 1;
     if net.vert[single].typ & VERT_ANY_GROUP == 0 {
         for k in 0..net.vert[single].iedge.len() {
@@ -327,7 +378,11 @@ pub(super) fn add_probe(net: &mut Bns, double: usize, single: usize) -> i32 {
             if v == double || net.vert[v].typ & VERT_ANY_GROUP != 0 {
                 continue;
             }
-            net.edge[e].cap = net.vert[v].st_edge.cap.min(net.vert[single].st_edge.cap).min(MAX_BOND_EDGE_CAP);
+            net.edge[e].cap = net.vert[v]
+                .st_edge
+                .cap
+                .min(net.vert[single].st_edge.cap)
+                .min(MAX_BOND_EDGE_CAP);
         }
     }
     2

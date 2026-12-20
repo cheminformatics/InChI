@@ -75,7 +75,10 @@ fn unmark_non_stereo(atoms: &[Atom], class: &[u16], parity: &mut [u8], bonds: &m
                         continue;
                     }
                     let first = atoms[run[0]].ring_system;
-                    same_ring_flag = run[1..].iter().filter(|&&u| first != 0 && atoms[u].ring_system == first).count();
+                    same_ring_flag = run[1..]
+                        .iter()
+                        .filter(|&&u| first != 0 && atoms[u].ring_system == first)
+                        .count();
                     support = run.iter().any(|&u| reaches_parity(parity, c, u));
                     if !support && same_ring_flag == 0 {
                         break;
@@ -129,8 +132,17 @@ impl Model<'_> {
         if !well_defined(p) {
             return p;
         }
-        let others: Vec<u16> = self.atoms[a].neighbor.iter().enumerate().filter(|&(k, _)| k != bond.position as usize).map(|(_, &u)| rank[u as usize]).collect();
-        let (first, second) = (others.first().copied().unwrap_or(0), others.get(1).copied().unwrap_or(0));
+        let others: Vec<u16> = self.atoms[a]
+            .neighbor
+            .iter()
+            .enumerate()
+            .filter(|&(k, _)| k != bond.position as usize)
+            .map(|(_, &u)| rank[u as usize])
+            .collect();
+        let (first, second) = (
+            others.first().copied().unwrap_or(0),
+            others.get(1).copied().unwrap_or(0),
+        );
         if others.len() == 2 && first == second {
             return CALCULATE;
         }
@@ -139,17 +151,36 @@ impl Model<'_> {
 
     /// The same elements with every parity of the drawing defined.
     fn any_parity(&self) -> Model<'_> {
-        let parity = self.parity.iter().map(|&p| if p != 0 && !well_defined(p) { 1 } else { p }).collect();
+        let parity = self
+            .parity
+            .iter()
+            .map(|&p| if p != 0 && !well_defined(p) { 1 } else { p })
+            .collect();
         let bonds = self
             .bonds
             .iter()
             .map(|list| {
                 list.iter()
-                    .map(|b| if b.parity & 7 == CALCULATE { b.clone() } else { Bond { parity: (b.parity & !7) | CALCULATE, z_prod: 100, ..b.clone() } })
+                    .map(|b| {
+                        if b.parity & 7 == CALCULATE {
+                            b.clone()
+                        } else {
+                            Bond {
+                                parity: (b.parity & !7) | CALCULATE,
+                                z_prod: 100,
+                                ..b.clone()
+                            }
+                        }
+                    })
                     .collect()
             })
             .collect();
-        Model { atoms: self.atoms, parity, bonds, elements: self.elements.clone() }
+        Model {
+            atoms: self.atoms,
+            parity,
+            bonds,
+            elements: self.elements.clone(),
+        }
     }
 
     fn chain(bond: &Bond) -> u8 {
@@ -161,19 +192,43 @@ impl Model<'_> {
         match e {
             Element::Centre(c) => {
                 let p = self.parity[c];
-                let neighbors: Vec<u16> = self.atoms[c].neighbor.iter().map(|&u| rank[u as usize]).collect();
-                let swaps = (0..neighbors.len()).map(|i| neighbors[i + 1..].iter().filter(|&&r| r < neighbors[i]).count()).sum::<usize>();
-                let value = if well_defined(p) { 2 - ((p as usize + swaps) % 2) as u8 } else { p };
+                let neighbors: Vec<u16> = self.atoms[c]
+                    .neighbor
+                    .iter()
+                    .map(|&u| rank[u as usize])
+                    .collect();
+                let swaps = (0..neighbors.len())
+                    .map(|i| {
+                        neighbors[i + 1..]
+                            .iter()
+                            .filter(|&&r| r < neighbors[i])
+                            .count()
+                    })
+                    .sum::<usize>();
+                let value = if well_defined(p) {
+                    2 - ((p as usize + swaps) % 2) as u8
+                } else {
+                    p
+                };
                 (rank[c], 0, value)
             }
             Element::Bond(a, b) => {
                 let (a, b) = if rank[a] > rank[b] { (a, b) } else { (b, a) };
-                let one = self.bonds[a].iter().find(|x| x.other as usize == b).expect("bond");
-                let two = self.bonds[b].iter().find(|x| x.other as usize == a).expect("bond");
+                let one = self.bonds[a]
+                    .iter()
+                    .find(|x| x.other as usize == b)
+                    .expect("bond");
+                let two = self.bonds[b]
+                    .iter()
+                    .find(|x| x.other as usize == a)
+                    .expect("bond");
                 let stored = one.parity & 7;
                 let value = if stored <= UNDEFINED {
                     stored
-                } else if well_defined(self.parity[a]) && well_defined(self.parity[b]) && one.z_prod.unsigned_abs() >= 50 {
+                } else if well_defined(self.parity[a])
+                    && well_defined(self.parity[b])
+                    && one.z_prod.unsigned_abs() >= 50
+                {
                     let (h1, h2) = (self.half(a, one, rank), self.half(b, two, rank));
                     if well_defined(h1) && well_defined(h2) {
                         2 - (h1 + h2 + u8::from(one.z_prod < 0)) % 2
@@ -193,7 +248,12 @@ impl Model<'_> {
                     let mut middle = self.atoms[a].neighbor[one.position as usize] as usize;
                     let mut before = a;
                     for _ in 0..Self::chain(one) / 2 {
-                        let next = self.atoms[middle].neighbor.iter().map(|&u| u as usize).find(|&u| u != before).unwrap_or(before);
+                        let next = self.atoms[middle]
+                            .neighbor
+                            .iter()
+                            .map(|&u| u as usize)
+                            .find(|&u| u != before)
+                            .unwrap_or(before);
                         (before, middle) = (middle, next);
                     }
                     (rank[middle], 0, value)
@@ -205,7 +265,12 @@ impl Model<'_> {
     }
 
     /// The descriptors under one numbering, with the parity of element `flip` reversed; also inverted.
-    fn descriptors(&self, rank: &[u16], flip: Option<usize>, present: &[bool]) -> (Descriptors, Descriptors) {
+    fn descriptors(
+        &self,
+        rank: &[u16],
+        flip: Option<usize>,
+        present: &[bool],
+    ) -> (Descriptors, Descriptors) {
         let (mut plain, mut inverted) = (Descriptors::default(), Descriptors::default());
         for (i, &e) in self.elements.iter().enumerate() {
             if !present[i] {
@@ -215,7 +280,11 @@ impl Model<'_> {
             if flip == Some(i) && well_defined(value) {
                 value = 3 - value;
             }
-            let flipped = if well_defined(value) { 3 - value } else { value };
+            let flipped = if well_defined(value) {
+                3 - value
+            } else {
+                value
+            };
             if b == 0 {
                 plain.centres.push((a, value));
                 inverted.centres.push((a, flipped));
@@ -236,7 +305,13 @@ impl Model<'_> {
 /// (1-based canonical number per atom).
 /// `removed`: the elements the ported chain of C's removal passes drops, as (is a bond, canonical number of an atom
 /// of it) at the numbering `numberings[0]`; without it the flip test below decides.
-pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numberings: &[Vec<u16>], removed: Option<&crate::stereo::chain::Removals>) -> Stereo {
+pub fn canonical_stereo(
+    atoms: &[Atom],
+    geometry: &Geometry,
+    class: &[u16],
+    numberings: &[Vec<u16>],
+    removed: Option<&crate::stereo::chain::Removals>,
+) -> Stereo {
     let mut parity = geometry.parity.clone();
     let mut bonds = geometry.bonds.clone();
     if let Some(r) = removed {
@@ -254,10 +329,20 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
                 elements.push(Element::Centre(c));
             }
         } else {
-            elements.extend(bonds[c].iter().filter(|b| (b.other as usize) < c).map(|b| Element::Bond(c, b.other as usize)));
+            elements.extend(
+                bonds[c]
+                    .iter()
+                    .filter(|b| (b.other as usize) < c)
+                    .map(|b| Element::Bond(c, b.other as usize)),
+            );
         }
     }
-    let mut model = Model { atoms, parity, bonds, elements };
+    let mut model = Model {
+        atoms,
+        parity,
+        bonds,
+        elements,
+    };
     if let Some(r) = removed {
         // the calculated pass made these parities undefined (bond parities follow from those of their ends)
         for &number in &r.lowered {
@@ -289,7 +374,10 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
         for (i, e) in model.elements.iter().enumerate() {
             present[i] = match *e {
                 Element::Centre(c) => !set.contains(&(false, canon[c] as usize)),
-                Element::Bond(a, b) => !set.contains(&(true, canon[a] as usize)) && !set.contains(&(true, canon[b] as usize)),
+                Element::Bond(a, b) => {
+                    !set.contains(&(true, canon[a] as usize))
+                        && !set.contains(&(true, canon[b] as usize))
+                }
             };
         }
     } else if numberings.len() > 1 {
@@ -306,12 +394,22 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
             // equivalent to it, so the swap permutes stereogenic elements and the centre stays
             let permutes_equivalent = |rank: &[u16]| match model.elements[i] {
                 Element::Centre(c) => {
-                    let moved: Vec<usize> = atoms[c].neighbor.iter().map(|&u| u as usize).filter(|&u| rank[u] != numberings[0][u]).collect();
+                    let moved: Vec<usize> = atoms[c]
+                        .neighbor
+                        .iter()
+                        .map(|&u| u as usize)
+                        .filter(|&u| rank[u] != numberings[0][u])
+                        .collect();
                     moved.len() >= 2
-                        && moved.iter().all(|&u| class[u] == class[c] && (0..n).any(|j| present[j] && model.elements[j] == Element::Centre(u)))
+                        && moved.iter().all(|&u| {
+                            class[u] == class[c]
+                                && (0..n)
+                                    .any(|j| present[j] && model.elements[j] == Element::Centre(u))
+                        })
                 }
                 Element::Bond(a, b) => {
-                    let pair = |x: usize, y: usize| (class[x].min(class[y]), class[x].max(class[y]));
+                    let pair =
+                        |x: usize, y: usize| (class[x].min(class[y]), class[x].max(class[y]));
                     let mine = pair(a, b);
                     let moved = |end: usize| -> usize {
                         atoms[end]
@@ -325,7 +423,13 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
                     moved(a) + moved(b) >= 2
                 }
             };
-            if present[i] && numberings.iter().any(|r| fixed(r) && any.descriptors(r, Some(i), &present).0 == plain && !permutes_equivalent(r)) {
+            if present[i]
+                && numberings.iter().any(|r| {
+                    fixed(r)
+                        && any.descriptors(r, Some(i), &present).0 == plain
+                        && !permutes_equivalent(r)
+                })
+            {
                 present[i] = false;
                 i = 0;
                 continue;
@@ -352,16 +456,29 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
     if inverted_is_lower < 0 {
         std::mem::swap(&mut absolute, &mut inverted);
     }
-    let undefined = absolute.centres.iter().any(|c| !well_defined(c.1)) || absolute.bonds.iter().any(|b| !well_defined(b.2));
+    let undefined = absolute.centres.iter().any(|c| !well_defined(c.1))
+        || absolute.bonds.iter().any(|b| !well_defined(b.2));
     // equivalent elements are dropped together or not at all
     let kind = |e: Element| match e {
         Element::Centre(c) => (class[c], u16::MAX),
         Element::Bond(a, b) => (class[a].min(class[b]), class[a].max(class[b])),
     };
-    let partial = (0..n).any(|i| !present[i] && (0..n).any(|j| present[j] && kind(model.elements[j]) == kind(model.elements[i])));
+    let partial = (0..n).any(|i| {
+        !present[i]
+            && (0..n).any(|j| present[j] && kind(model.elements[j]) == kind(model.elements[i]))
+    });
     let dropped = present.iter().filter(|&&p| !p).count();
     let left = present.len() - dropped;
-    let doubtful = if let Some(r) = removed { 4 * u8::from(r.calc_bond && left > 0) } else if numberings.len() > 1 { u8::from(undefined) + 2 * u8::from(dropped > 0) + 4 * u8::from(dropped > 0 && left > 0) + 8 * u8::from(partial) } else { 0 };
+    let doubtful = if let Some(r) = removed {
+        4 * u8::from(r.calc_bond && left > 0)
+    } else if numberings.len() > 1 {
+        u8::from(undefined)
+            + 2 * u8::from(dropped > 0)
+            + 4 * u8::from(dropped > 0 && left > 0)
+            + 8 * u8::from(partial)
+    } else {
+        0
+    };
     let dropped = (0..n)
         .filter(|&i| !present[i])
         .map(|i| match model.elements[i] {
@@ -369,5 +486,12 @@ pub fn canonical_stereo(atoms: &[Atom], geometry: &Geometry, class: &[u16], numb
             Element::Bond(a, _) => (true, class.iter().filter(|&&x| x == class[a]).count()),
         })
         .collect();
-    Stereo { listed: absolute, other: inverted, inverted_is_lower, doubtful, dropped, chain: Err("not computed") }
+    Stereo {
+        listed: absolute,
+        other: inverted,
+        inverted_is_lower,
+        doubtful,
+        dropped,
+        chain: Err("not computed"),
+    }
 }

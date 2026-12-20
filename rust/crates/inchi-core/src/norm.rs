@@ -2,8 +2,8 @@
 //! developed against the per-component state dump of `scripts/build_norm_dump.sh`.
 //! The data layout follows `inp_ATOM` so that the C code can be translated function by function.
 
-pub mod atom_type;
 pub mod alt_bonds;
+pub mod atom_type;
 pub mod bns;
 pub mod charge_groups;
 pub mod disconnect;
@@ -81,7 +81,9 @@ pub struct NormInfo {
 pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     // `FIX_AROM_RADICAL`: a doublet on a two-neighbour aromatic atom is traded for an H while the aromatic bonds are
     // resolved. C's braces make this apply to the first such atom only
-    let arom_radical = atoms.iter().position(|a| a.radical == 2 && a.neighbor.len() == 2 && a.bond_type[..] == [4, 4]);
+    let arom_radical = atoms
+        .iter()
+        .position(|a| a.radical == 2 && a.neighbor.len() == 2 && a.bond_type[..] == [4, 4]);
     if let Some(i) = arom_radical {
         atoms[i].radical = 0;
         atoms[i].num_h += 1;
@@ -105,7 +107,13 @@ pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     let mut charges = charge_groups::Search::default();
     charge_groups::mark_charge_groups(&mut charges, &mut net, atoms);
     alt_bonds::test_and_mark(&mut net, atoms);
-    let groups = taut_groups::run(&base, &mut net, &mut charges, atoms, info.flags & protons::FORCE_SALT != 0);
+    let groups = taut_groups::run(
+        &base,
+        &mut net,
+        &mut charges,
+        atoms,
+        info.flags & protons::FORCE_SALT != 0,
+    );
     if isotopic {
         isotopic::mark_isotopic_h_points(atoms, &groups);
     }

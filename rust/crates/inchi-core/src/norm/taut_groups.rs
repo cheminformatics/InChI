@@ -4,9 +4,9 @@
 //!
 //! The ring patterns are in `rings`, the salt passes in `salts`.
 
-use super::bns::{VERT_C_GROUP, VERT_ENDPOINT, VERT_TGROUP};
 use super::alt_bonds::{self, set_flow_to_check};
 use super::bns::{get_endpoint_valence, is_centerpoint_elem, Bns, Edge, Vertex};
+use super::bns::{VERT_C_GROUP, VERT_ENDPOINT, VERT_TGROUP};
 use super::charge_groups::{self, add_probe, charge_type, H_ACCEPT, H_DONOR};
 use super::search;
 use super::{Atom, TGroup};
@@ -44,8 +44,16 @@ pub(super) fn endpoint_info(atoms: &[Atom], i: usize) -> Option<Endpoint> {
             return None;
         }
         return match cbv - a.neighbor.len() as i32 {
-            0 => Some(Endpoint { valence, donor: true, acceptor: false }),
-            1 => Some(Endpoint { valence, donor: false, acceptor: true }),
+            0 => Some(Endpoint {
+                valence,
+                donor: true,
+                acceptor: false,
+            }),
+            1 => Some(Endpoint {
+                valence,
+                donor: false,
+                acceptor: true,
+            }),
             _ => None,
         };
     }
@@ -54,9 +62,17 @@ pub(super) fn endpoint_info(atoms: &[Atom], i: usize) -> Option<Endpoint> {
     }
     let (_, subtype) = charge_type(atoms, i)?;
     if subtype & H_ACCEPT != 0 {
-        Some(Endpoint { valence, donor: false, acceptor: true })
+        Some(Endpoint {
+            valence,
+            donor: false,
+            acceptor: true,
+        })
     } else if subtype & H_DONOR != 0 {
-        Some(Endpoint { valence, donor: true, acceptor: false })
+        Some(Endpoint {
+            valence,
+            donor: true,
+            acceptor: false,
+        })
     } else {
         None
     }
@@ -100,7 +116,8 @@ impl State<'_> {
         if atoms[single].endpoint == 0 && !endpoint_info(atoms, single).is_some_and(|e| e.donor) {
             return false;
         }
-        if atoms[double].endpoint == 0 && !endpoint_info(atoms, double).is_some_and(|e| e.acceptor) {
+        if atoms[double].endpoint == 0 && !endpoint_info(atoms, double).is_some_and(|e| e.acceptor)
+        {
             return false;
         }
         if self.net.vert[double].st_edge.flow == 0 {
@@ -109,7 +126,12 @@ impl State<'_> {
         let mut net = self.net.clone();
         let mut dots = 0;
         // no positive charge on either end, a mobile group on `single`, none on `double`
-        for (v, typ, flow) in [(single, VERT_C_GROUP, 1), (double, VERT_C_GROUP, 1), (single, VERT_TGROUP, 1), (double, VERT_TGROUP, 0)] {
+        for (v, typ, flow) in [
+            (single, VERT_C_GROUP, 1),
+            (double, VERT_C_GROUP, 1),
+            (single, VERT_TGROUP, 1),
+            (double, VERT_TGROUP, 0),
+        ] {
             if let Some(e) = edge_to_group(&net, v, typ) {
                 match set_flow_to_check(&mut net, e, flow) {
                     Some((d, _)) => dots += d,
@@ -128,17 +150,29 @@ impl State<'_> {
 
     /// `GetNeutralRepsIfNeeded`: two charge points of one group cannot both be neutralized; test with another
     /// member of their t-groups instead.
-    fn neutral_reps(&self, atoms: &[Atom], ri: usize, rj: usize, found: &[Candidate]) -> (usize, usize) {
+    fn neutral_reps(
+        &self,
+        atoms: &[Atom],
+        ri: usize,
+        rj: usize,
+        found: &[Candidate],
+    ) -> (usize, usize) {
         let c = atoms[ri].c_point;
         if c == 0 || atoms[rj].c_point != c || (atoms[ri].charge != 1 && atoms[rj].charge != 1) {
             return (ri, rj);
         }
-        let Some(group) = self.charges.groups.iter().find(|g| g.number == c as usize) else { return (ri, rj) };
+        let Some(group) = self.charges.groups.iter().find(|g| g.number == c as usize) else {
+            return (ri, rj);
+        };
         if group.points - group.charged >= 2 {
             return (ri, rj);
         }
         // `other`: the already chosen representative of the other side, whose charge group is avoided
-        let replace = |mut chosen: usize, original: usize, other: usize, avoid_other: bool, search_all: bool| {
+        let replace = |mut chosen: usize,
+                       original: usize,
+                       other: usize,
+                       avoid_other: bool,
+                       search_all: bool| {
             let endpoint = atoms[original].endpoint;
             if endpoint == 0 {
                 return chosen;
@@ -148,7 +182,10 @@ impl State<'_> {
                     *chosen = r;
                     return true;
                 }
-                if atoms[r].c_point != c && c == atoms[*chosen].c_point && !(avoid_other && atoms[r].c_point == atoms[other].c_point) {
+                if atoms[r].c_point != c
+                    && c == atoms[*chosen].c_point
+                    && !(avoid_other && atoms[r].c_point == atoms[other].c_point)
+                {
                     *chosen = r;
                 }
                 false
@@ -174,7 +211,12 @@ impl State<'_> {
 
     /// `FindAccessibleEndPoints`: keep the candidates that can exchange H with another one, and mark which belong
     /// together.
-    fn accessible(&self, atoms: &[Atom], found: &mut Vec<Candidate>, bonds: &mut Vec<(usize, usize)>) {
+    fn accessible(
+        &self,
+        atoms: &[Atom],
+        found: &mut Vec<Candidate>,
+        bonds: &mut Vec<(usize, usize)>,
+    ) {
         // one representative per known t-group: (class, atom, index into `found`)
         let mut reps: Vec<(usize, usize, usize)> = Vec::new();
         for (i, p) in found.iter_mut().enumerate() {
@@ -258,7 +300,10 @@ impl State<'_> {
                 }
             }
         }
-        let keep: Vec<bool> = found.iter().map(|p| p.equ != 0 && found.iter().filter(|q| q.equ == p.equ).count() > 1).collect();
+        let keep: Vec<bool> = found
+            .iter()
+            .map(|p| p.equ != 0 && found.iter().filter(|q| q.equ == p.equ).count() > 1)
+            .collect();
         let mut k = keep.iter();
         found.retain(|_| *k.next().unwrap());
         let mut k = keep.iter();
@@ -267,7 +312,9 @@ impl State<'_> {
 
     /// `RegisterEndPoints`: create, extend and merge t-groups. Returns whether anything changed.
     fn register(&mut self, atoms: &mut [Atom], found: &mut [Candidate]) -> bool {
-        let Some(first) = found.first() else { return false };
+        let Some(first) = found.first() else {
+            return false;
+        };
         let (group, equ) = (first.group, first.equ);
         if group != 0 && found.iter().all(|p| p.group == group && p.equ == equ) {
             return false;
@@ -279,24 +326,38 @@ impl State<'_> {
         if zeroes == 0 {
             for p in found.iter_mut() {
                 if p.equ >= next {
-                    let j = new_classes.iter().position(|&c| c == p.equ).unwrap_or_else(|| {
-                        new_classes.push(p.equ);
-                        new_classes.len() - 1
-                    });
+                    let j = new_classes
+                        .iter()
+                        .position(|&c| c == p.equ)
+                        .unwrap_or_else(|| {
+                            new_classes.push(p.equ);
+                            new_classes.len() - 1
+                        });
                     p.equ = next + j;
                 }
             }
             created = new_classes.len();
         } else {
             assert_eq!(zeroes, found.len(), "some end points without a class");
-            let least = found.iter().filter(|p| p.group != 0).map(|p| p.group).min().unwrap_or(next);
+            let least = found
+                .iter()
+                .filter(|p| p.group != 0)
+                .map(|p| p.group)
+                .min()
+                .unwrap_or(next);
             created += (least == next) as usize;
             found.iter_mut().for_each(|p| p.equ = least);
         }
         for i in 0..created {
-            self.groups.push(Group { number: next + i, endpoints: 0, num: [0, 0] });
+            self.groups.push(Group {
+                number: next + i,
+                endpoints: 0,
+                num: [0, 0],
+            });
         }
-        let index = |groups: &[Group], n: usize| groups.iter().position(|g| g.number == n).expect("t-group");
+        let index = |groups: &[Group], n: usize| {
+            groups.iter().position(|g| g.number == n).expect("t-group")
+        };
         // groups to be renumbered: (old, new)
         let mut moves: Vec<(usize, usize)> = Vec::new();
         let mut difference = 0;
@@ -328,7 +389,13 @@ impl State<'_> {
         }
         if !moves.is_empty() {
             // renumber 1.. in list order
-            let highest = self.groups.iter().map(|g| g.number).chain(moves.iter().map(|m| m.0)).max().unwrap_or(0);
+            let highest = self
+                .groups
+                .iter()
+                .map(|g| g.number)
+                .chain(moves.iter().map(|m| m.0))
+                .max()
+                .unwrap_or(0);
             let mut new_number = vec![0; highest + 1];
             for (i, g) in self.groups.iter().enumerate() {
                 new_number[g.number] = i + 1;
@@ -378,7 +445,10 @@ impl State<'_> {
                 if net.edge[e].cap == 0
                     && other < net.num_atoms
                     && net.vert[other].st_edge.cap >= 1
-                    && matches!(a.bond_type[k] & TYPE_MASK, TAUTOM | ALTERN | ALT12NS | SINGLE)
+                    && matches!(
+                        a.bond_type[k] & TYPE_MASK,
+                        TAUTOM | ALTERN | ALT12NS | SINGLE
+                    )
                 {
                     net.edge[e].cap = 1;
                 }
@@ -389,7 +459,16 @@ impl State<'_> {
             }
             let e = net.edge.len();
             let neigh_ord = [net.vert[i].iedge.len(), net.vert[group].iedge.len()];
-            net.edge.push(Edge { neighbor1: i, neighbor12: i ^ group, neigh_ord, flow, flow0: flow, cap: 1, cap0: 1, ..Edge::default() });
+            net.edge.push(Edge {
+                neighbor1: i,
+                neighbor12: i ^ group,
+                neigh_ord,
+                flow,
+                flow0: flow,
+                cap: 1,
+                cap0: 1,
+                ..Edge::default()
+            });
             net.vert[i].iedge.push(e);
             net.vert[group].iedge.push(e);
         }
@@ -408,8 +487,10 @@ impl State<'_> {
             }
             for j in 0..atoms[i].neighbor.len() {
                 let center = atoms[i].neighbor[j] as usize;
-                if !matches!(atoms[i].bond_type[j] & !MARK_ALL, DOUBLE | ALTERN | ALT12NS | TAUTOM)
-                    || !is_centerpoint_elem(atoms[center].el_number)
+                if !matches!(
+                    atoms[i].bond_type[j] & !MARK_ALL,
+                    DOUBLE | ALTERN | ALT12NS | TAUTOM
+                ) || !is_centerpoint_elem(atoms[center].el_number)
                     || !self.allowed(i, j)
                 {
                     continue;
@@ -421,18 +502,28 @@ impl State<'_> {
                 for k in 0..atoms[center].neighbor.len() {
                     let end = atoms[center].neighbor[k] as usize;
                     let bond = atoms[center].bond_type[k] & !MARK_ALL;
-                    if !self.allowed(center, k) || !matches!(bond, ALTERN | ALT12NS | TAUTOM | SINGLE | DOUBLE) {
+                    if !self.allowed(center, k)
+                        || !matches!(bond, ALTERN | ALT12NS | TAUTOM | SINGLE | DOUBLE)
+                    {
                         continue;
                     }
-                    let Some(info) = endpoint_info(atoms, end) else { continue };
+                    let Some(info) = endpoint_info(atoms, end) else {
+                        continue;
+                    };
                     let a = &atoms[end];
                     let negative = (a.charge == -1) as i32;
                     let mobile = a.num_h as i32 + negative;
                     let group = a.endpoint as usize;
                     let (donor, acceptor) = if bond == SINGLE || bond == DOUBLE {
-                        (bond == SINGLE && (mobile != 0 || group != 0), bond == DOUBLE)
+                        (
+                            bond == SINGLE && (mobile != 0 || group != 0),
+                            bond == DOUBLE,
+                        )
                     } else {
-                        (group != 0 || info.donor, group != 0 || info.valence - mobile > a.neighbor.len() as i32)
+                        (
+                            group != 0 || info.donor,
+                            group != 0 || info.valence - mobile > a.neighbor.len() as i32,
+                        )
                     };
                     donors += donor as usize;
                     acceptors += acceptor as usize;
@@ -445,7 +536,12 @@ impl State<'_> {
                     }
                     bonds.push((center, k));
                     possibly_mobile += (mobile > 0 || group != 0) as usize;
-                    found.push(Candidate { atom: end, group, equ: 0, num: [mobile, negative] });
+                    found.push(Candidate {
+                        atom: end,
+                        group,
+                        equ: 0,
+                        num: [mobile, negative],
+                    });
                 }
                 if found.len() <= 1 || possibly_mobile == 0 || donors == 0 || acceptors == 0 {
                     continue;
@@ -488,8 +584,19 @@ fn set_tautomeric_bonds(atoms: &mut [Atom], bonds: &[(usize, usize)]) -> usize {
 
 /// The main cycle: find mobile-H groups, redo the charge groups and the alternating-bond test with them in the
 /// network, look for salt-type exchanges, until nothing new appears; then merge the salt groups.
-pub(super) fn run(base: &Bns, net: &mut Bns, charges: &mut charge_groups::Search, atoms: &mut [Atom], force_salts: bool) -> Vec<TGroup> {
-    let mut state = State { base, net, charges, groups: Vec::new() };
+pub(super) fn run(
+    base: &Bns,
+    net: &mut Bns,
+    charges: &mut charge_groups::Search,
+    atoms: &mut [Atom],
+    force_salts: bool,
+) -> Vec<TGroup> {
+    let mut state = State {
+        base,
+        net,
+        charges,
+        groups: Vec::new(),
+    };
     let mut singles_exhausted = false;
     // `salt_pairs`: the single exchanges are exhausted, from now on try pairs
     let (mut salt_found, mut salt_pairs, mut salt_passes) = (false, false, 0);
@@ -533,5 +640,13 @@ pub(super) fn run(base: &Bns, net: &mut Bns, charges: &mut charge_groups::Search
         }
     }
     state.merge_salts(atoms, force_salts);
-    state.groups.iter().map(|g| TGroup { id: g.number as _, mobile: g.num[0] as _, negative: g.num[1] as _ }).collect()
+    state
+        .groups
+        .iter()
+        .map(|g| TGroup {
+            id: g.number as _,
+            mobile: g.num[0] as _,
+            negative: g.num[1] as _,
+        })
+        .collect()
 }

@@ -45,17 +45,37 @@ pub struct Visit {
 
 impl Visit {
     pub fn clone_marks(&self) -> Visit {
-        Visit { visited1: self.visited1.clone(), visited2: self.visited2.clone(), order1: self.order1.clone(), order2: self.order2.clone(), length: self.length }
+        Visit {
+            visited1: self.visited1.clone(),
+            visited2: self.visited2.clone(),
+            order1: self.order1.clone(),
+            order2: self.order2.clone(),
+            length: self.length,
+        }
     }
 
     pub fn new(n: usize) -> Self {
-        Visit { visited1: vec![0; n], visited2: vec![0; n], order1: vec![0; n], order2: vec![0; n], length: 0 }
+        Visit {
+            visited1: vec![0; n],
+            visited2: vec![0; n],
+            order1: vec![0; n],
+            order2: vec![0; n],
+            length: 0,
+        }
     }
 }
 
 impl Paths<'_> {
     /// `CheckNextSymmNeighborsAndBonds`
-    fn check_next(&self, v: &Visit, cur1: u16, cur2: u16, n1: u16, n2: u16, avoid: [u16; 2]) -> i32 {
+    fn check_next(
+        &self,
+        v: &Visit,
+        cur1: u16,
+        cur2: u16,
+        n1: u16,
+        n2: u16,
+        avoid: [u16; 2],
+    ) -> i32 {
         let (u1, u2) = (n1 as usize, n2 as usize);
         if self.symm[u1] != self.symm2[u2] {
             return -1;
@@ -72,15 +92,22 @@ impl Paths<'_> {
         if v.order1[u1] != v.order2[u2] {
             return -1;
         }
-        let find = |cur: u16, n: u16| self.bonds[cur as usize].iter().find(|b| self.neighbor[cur as usize][b.2 as usize] == n).copied();
+        let find = |cur: u16, n: u16| {
+            self.bonds[cur as usize]
+                .iter()
+                .find(|b| self.neighbor[cur as usize][b.2 as usize] == n)
+                .copied()
+        };
         let (b1, b2) = (find(cur1, n1), find(cur2, n2));
         if b1.is_some() != b2.is_some() {
             return 0;
         }
         if let (Some(b1), Some(b2)) = (b1, b2) {
             let (s1, s2) = (b1.0, b2.0);
-            let check1 = (cur1 != avoid[0] || s1 != avoid[1]) && (cur1 != avoid[1] || s1 != avoid[0]);
-            let check2 = (cur2 != avoid[0] || s2 != avoid[1]) && (cur2 != avoid[1] || s2 != avoid[0]);
+            let check1 =
+                (cur1 != avoid[0] || s1 != avoid[1]) && (cur1 != avoid[1] || s1 != avoid[0]);
+            let check2 =
+                (cur2 != avoid[0] || s2 != avoid[1]) && (cur2 != avoid[1] || s2 != avoid[0]);
             if check1 != check2 {
                 return 0;
             }
@@ -96,7 +123,16 @@ impl Paths<'_> {
 
     /// `CreateCheckSymmPaths`; `inverted` is `bParitiesInverted`.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_check(&self, v: &mut Visit, prev1: u16, cur1: u16, prev2: u16, cur2: u16, avoid: [u16; 2], inverted: &mut i32) -> i32 {
+    pub fn create_check(
+        &self,
+        v: &mut Visit,
+        prev1: u16,
+        cur1: u16,
+        prev2: u16,
+        cur2: u16,
+        avoid: [u16; 2],
+        inverted: &mut i32,
+    ) -> i32 {
         let (c1, c2) = (cur1 as usize, cur2 as usize);
         v.visited1[c1] = cur2 + 1;
         v.visited2[c2] = cur1 + 1;
@@ -114,7 +150,11 @@ impl Paths<'_> {
         } else if known(p1) && known(p2) && p1 != p2 {
             return 0;
         }
-        if cur1 != cur2 && self.bonds[c1].is_empty() && self.bonds[c2].is_empty() && known(self.parity[c1]) != known(self.parity[c2]) {
+        if cur1 != cur2
+            && self.bonds[c1].is_empty()
+            && self.bonds[c2].is_empty()
+            && known(self.parity[c1]) != known(self.parity[c2])
+        {
             return 0;
         }
         let valence = self.neighbor[c1].len();
@@ -148,7 +188,11 @@ impl Paths<'_> {
             if v.visited1[n1 as usize] == 0 {
                 let mut zero = 0;
                 let same_ring = self.ring_system[c1] == self.ring_system[n1 as usize];
-                let ret = if same_ring { self.create_check(v, cur1, n1, cur2, n2, avoid, inverted) } else { self.create_check(v, cur1, n1, cur2, n2, avoid, &mut zero) };
+                let ret = if same_ring {
+                    self.create_check(v, cur1, n1, cur2, n2, avoid, inverted)
+                } else {
+                    self.create_check(v, cur1, n1, cur2, n2, avoid, &mut zero)
+                };
                 if ret <= 0 {
                     return ret;
                 }
