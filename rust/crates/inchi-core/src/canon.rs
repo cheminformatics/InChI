@@ -486,6 +486,59 @@ fn automorphism_generators(
 }
 
 /// Generators of the automorphism group of the graph coloured with `inv`.
+/// The order in which C lists the mobile groups under one numbering. C refines and individualises a graph in which
+/// each group is a further vertex joined to its endpoints, so two groups are told apart, and ordered, as soon as their
+/// neighbour ranks differ, which is not always the order of their final endpoint lists.
+/// `adj` and `inv` are indexed by canonical position, `groups` lists (invariant, endpoint positions).
+/// Returns the indices of `groups` in C's order.
+pub(crate) fn group_order<K: Ord>(
+    adj: &[Vec<usize>],
+    inv: &[Vec<u32>],
+    groups: &[(K, Vec<usize>)],
+) -> Vec<usize> {
+    let m = adj.len();
+    let n = m + groups.len();
+    let mut adj = adj.to_vec();
+    for (g, (_, ends)) in groups.iter().enumerate() {
+        for &a in ends {
+            adj[a].push(m + g);
+        }
+        adj.push(ends.clone());
+    }
+    // atoms first, then the groups; equal invariants share a cell
+    let key = |v: usize| {
+        if v < m {
+            (Some(&inv[v]), None)
+        } else {
+            (None, Some(&groups[v - m].0))
+        }
+    };
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| (a >= m, key(a)).cmp(&(b >= m, key(b))).then(a.cmp(&b)));
+    let mut rank = vec![0u16; n];
+    let mut end = n;
+    for i in (0..n).rev() {
+        if i + 1 < n && key(order[i]) != key(order[i + 1]) {
+            end = i + 1;
+        }
+        rank[order[i]] = end as u16;
+    }
+    refine(&adj, &mut rank, &mut order);
+    // individualise along the numbering: in the first tied atom cell take the atom with the lowest number
+    loop {
+        let i = discrete_prefix(&rank, &order);
+        if i >= m {
+            break;
+        }
+        let r = rank[order[i]] as usize;
+        let v = order[i..r].iter().copied().min().expect("tied cell");
+        (rank, order) = child_partition(&adj, &rank, &order, i, r, v);
+    }
+    let mut out: Vec<usize> = (0..groups.len()).collect();
+    out.sort_by_key(|&g| rank[m + g]);
+    out
+}
+
 pub(crate) fn symmetries(
     adj: &[Vec<usize>],
     inv: &[Vec<u32>],

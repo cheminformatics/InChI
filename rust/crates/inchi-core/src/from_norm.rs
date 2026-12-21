@@ -790,7 +790,19 @@ fn lowest_labelling(
                 .collect()
         })
         .collect();
-    let key = |state: &[State]| {
+    // the skeleton in canonical positions (every numbering considered here is a symmetry image, so it is the same)
+    let placed_adj: Vec<Vec<usize>> = bare
+        .order
+        .iter()
+        .take(m)
+        .map(|&a| {
+            adj[a]
+                .iter()
+                .map(|&b| bare.canon_rank[b] as usize - 1)
+                .collect()
+        })
+        .collect();
+    let key = |state: &[State], classes: &[Vec<u32>]| {
         let mut groups: Vec<(usize, Vec<u16>, (u16, u16))> = (0..shape.len())
             .map(|g| {
                 let ends: Vec<u16> = (0..m)
@@ -804,8 +816,42 @@ fn lowest_labelling(
                 )
             })
             .collect();
-        // C's order comes out of its refinement search; ascending endpoint lists reproduce it in all but rare cases
+        // C's order comes out of its refinement search; ascending endpoint lists reproduce it except for
+        // symmetry-equivalent groups with one inside the range of the other
         groups.sort_unstable();
+        let class_set = |ends: &[u16]| {
+            let mut v: Vec<u32> = ends.iter().map(|&e| classes[e as usize - 1][0]).collect();
+            v.sort_unstable();
+            v
+        };
+        let mut nested = std::collections::BTreeSet::new();
+        for (i, a) in groups.iter().enumerate() {
+            for (j, b) in groups.iter().enumerate() {
+                if a.0 == b.0
+                    && a.2 == b.2
+                    && a.1.first() < b.1.first()
+                    && a.1.last() > b.1.last()
+                    && class_set(&a.1) == class_set(&b.1)
+                {
+                    nested.extend([i, j]);
+                }
+            }
+        }
+        if !nested.is_empty() {
+            let ends: Vec<_> = groups
+                .iter()
+                .map(|g| (g.0, g.1.iter().map(|&e| e as usize - 1).collect()))
+                .collect();
+            // only those groups change places among themselves
+            let moved: Vec<_> = canon::group_order(&placed_adj, classes, &ends)
+                .into_iter()
+                .filter(|g| nested.contains(g))
+                .map(|g| groups[g].clone())
+                .collect();
+            for (&place, group) in nested.iter().zip(moved) {
+                groups[place] = group;
+            }
+        }
         (
             state.iter().map(|s| s.0).collect::<Vec<u16>>(),
             groups,
@@ -816,7 +862,6 @@ fn lowest_labelling(
     let mut seen = std::collections::HashMap::from([(start.clone(), 0)]);
     let mut states = vec![start];
     let mut perms: Vec<Vec<usize>> = vec![(0..m).collect()];
-    let (mut best, mut best_at) = (key(&states[0]), 0);
     // orbits of the symmetries that keep the start state (Schreier generators)
     let mut orbit: Vec<usize> = (0..m).collect();
     fn root(o: &mut [usize], mut x: usize) -> usize {
@@ -851,43 +896,53 @@ fn lowest_labelling(
             if states.len() >= LIMIT {
                 return Err(Unsupported::TooSymmetric);
             }
-            let k = key(&next);
-            if k < best {
-                (best, best_at) = (k, states.len());
-            }
             seen.insert(next.clone(), states.len());
             states.push(next);
             perms.push(perm);
         }
         i += 1;
     }
-    // each position gets the lowest number among the positions equivalent to it
-    let mut lowest = vec![0u16; m];
-    let mut symmetry = vec![0u16; m];
-    for r in 0..m {
-        let class = root(&mut orbit, perms[best_at][r]);
-        if lowest[class] == 0 {
-            lowest[class] = r as u16 + 1;
+    // C orders the groups before it looks at fixed H or isotopes, so their symmetry is that of skeleton and groups
+    let mut group_orbit = orbit.clone();
+    let mut first_with = std::collections::HashMap::new();
+    for (t, state) in states.iter().enumerate() {
+        let groups_only: Vec<_> = state.iter().map(|s| (s.1, s.2)).collect();
+        let first = *first_with.entry(groups_only).or_insert(t);
+        for r in 0..m {
+            let a = root(&mut group_orbit, perms[first][r]);
+            let b = root(&mut group_orbit, perms[t][r]);
+            group_orbit[a] = b;
         }
-        symmetry[r] = lowest[class];
     }
-    // equally large, symmetry-equivalent groups with several mobile H, one inside the range of the other: C may list the
-    // inner one first (mcule #9999, ext #1659); with one H it never did on the replayed components. Groups that are not
-    // equivalent come out in the ascending order used here
-    let classes = |ends: &[u16]| {
-        let mut v: Vec<u16> = ends.iter().map(|&e| symmetry[e as usize - 1]).collect();
-        v.sort_unstable();
-        v
+    // per numbering, each position gets the lowest number among the positions equivalent to it
+    let lowest_of = |orbit: &mut [usize], perm: &[usize]| {
+        let mut lowest = vec![0u16; m];
+        perm.iter()
+            .enumerate()
+            .map(|(r, &start)| {
+                let class = root(orbit, start);
+                if lowest[class] == 0 {
+                    lowest[class] = r as u16 + 1;
+                }
+                lowest[class]
+            })
+            .collect::<Vec<u16>>()
     };
-    let nested =
-        |a: &[u16], b: &[u16]| a.len() == b.len() && a.first() < b.first() && a.last() > b.last();
-    if best.1.iter().any(|a| {
-        best.1.iter().any(|b| {
-            a.2 .0 >= 2 && b.2 .0 >= 2 && nested(&a.1, &b.1) && classes(&a.1) == classes(&b.1)
-        })
-    }) {
-        return Err(Unsupported::Tautomer);
+    let mut keyed = |t: usize| {
+        let classes: Vec<Vec<u32>> = lowest_of(&mut group_orbit, &perms[t])
+            .iter()
+            .map(|&c| vec![c as u32])
+            .collect();
+        key(&states[t], &classes)
+    };
+    let (mut best, mut best_at) = (keyed(0), 0);
+    for t in 1..states.len() {
+        let k = keyed(t);
+        if k < best {
+            (best, best_at) = (k, t);
+        }
     }
+    let symmetry = lowest_of(&mut orbit, &perms[best_at]);
     let mut tvec = Vec::new();
     if !best.1.is_empty() {
         tvec.push(best.1.len() as u16);
