@@ -16,7 +16,8 @@ pub mod layers;
 pub mod norm;
 pub mod stereo;
 pub use from_norm::{
-    canonical_stereo_of, canonical_stereo_of_iso, canonical_tables, inchi_norm, CanonicalTables,
+    canonical_stereo_of, canonical_stereo_of_iso, canonical_tables, inchi_norm, inchi_norm_checked,
+    CanonicalTables,
 };
 
 use inchi_mol::InpAtom;
@@ -33,11 +34,23 @@ pub enum Unsupported {
     TooSymmetric,
     Tautomer,
     /// the result changed when the atoms were renumbered: some rule depends on the drawing order
+    /// (only from the `_checked` functions)
     OrderDependent,
 }
 
 /// Generate `InChI=1S/...` for the supported subset.
 pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
+    simple(atoms_in, false)
+}
+
+/// [`inchi_simple`] that also converts four renumbered copies of the atoms and refuses with
+/// `OrderDependent` if the string differs: some inputs are drawn so that a rule of ours (or of C) depends on the atom
+/// order. About five times the work of [`inchi_simple`].
+pub fn inchi_simple_checked(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
+    simple(atoms_in, true)
+}
+
+fn simple(atoms_in: &[InpAtom], check_order: bool) -> Result<String, Unsupported> {
     // a charged radical atom in an aromatic (type 4) system: C may fail with 'Cannot process aromatic bonds' (-9986),
     // which the normaliser does not detect (found by dsyn3)
     if atoms_in.iter().any(|a| {
@@ -55,7 +68,7 @@ pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         return Err(Unsupported::OddBond);
     }
     // `None`: the input is outside what the normaliser reads (bond types, more than 20 bonds)
-    from_norm::from_atoms(atoms_in).map_err(|e| e.unwrap_or(Unsupported::OddBond))
+    from_norm::from_atoms(atoms_in, check_order).map_err(|e| e.unwrap_or(Unsupported::OddBond))
 }
 
 const ORDER_CHECKS: u64 = 4;
@@ -828,6 +841,20 @@ mod tests {
         let rec = r.next_record(Options::default());
         let a = read_inp_atoms(&rec.molecule.unwrap(), rec.err, AtomOptions::default());
         inchi_simple(&a.atoms[..a.num_atoms as usize])
+    }
+
+    #[test]
+    fn checked_mode_agrees_on_ordinary_input() {
+        let sdf = mol(&["C", "C", "O"], &[(1, 2, 1), (2, 3, 1)]);
+        let mut r = SdfReader::new(sdf.as_bytes());
+        let rec = r.next_record(Options::default());
+        let a = read_inp_atoms(&rec.molecule.unwrap(), rec.err, AtomOptions::default());
+        let atoms = &a.atoms[..a.num_atoms as usize];
+        assert_eq!(inchi_simple_checked(atoms), inchi_simple(atoms));
+        assert_eq!(
+            inchi_simple(atoms).unwrap(),
+            "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"
+        );
     }
 
     fn mol(atoms: &[&str], bonds: &[(usize, usize, u8)]) -> String {

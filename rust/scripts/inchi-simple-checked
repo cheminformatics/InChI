@@ -1,0 +1,4 @@
+#!/bin/sh
+# inchi-simple with the atom-order check (about five times slower): what the scripts that compare with C use,
+# so that a structure whose string depends on the atom order is a refusal and not a mismatch.
+exec "$(dirname "$0")/../target/release/inchi-simple" --check-order "$@"

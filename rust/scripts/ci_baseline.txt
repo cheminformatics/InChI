@@ -3,3 +3,8 @@ ext-shuffled {'match': 2086, 'unsupported': 103, 'error': 1} of 2190
 ccdc {'match': 437, 'error': 88, 'unsupported': 4} of 529
 alex {'match': 1975, 'error': 4377, 'unsupported': 3} of 6355
 mcule {'match': 20000} of 20000
+fast-ext {'match': 2087, 'unsupported': 102, 'error': 1} of 2190
+fast-ext-shuffled {'match': 2086, 'unsupported': 102, 'error': 1, 'MISMATCH': 1} of 2190
+fast-ccdc {'match': 437, 'error': 88, 'unsupported': 4} of 529
+fast-alex {'match': 1975, 'error': 4377, 'unsupported': 3} of 6355
+fast-mcule {'match': 20000} of 20000

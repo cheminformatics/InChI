@@ -5,8 +5,13 @@ use crate::stereo::geom::{geometry, RemovedH};
 use inchi_mol::InpAtom;
 use std::collections::BTreeMap;
 
-/// The string, refused if it changes when the atoms are renumbered.
+/// The string for the atoms as given.
 pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
+    once(atoms)
+}
+
+/// [`inchi_norm`], refused if the string changes when the atoms are renumbered (about five times the work).
+pub fn inchi_norm_checked(atoms: &[InpAtom]) -> Result<String, Unsupported> {
     let result = once(atoms)?;
     for seed in 0..ORDER_CHECKS {
         if once(&renumber(atoms, seed)).ok().as_ref() != Some(&result) {
@@ -16,8 +21,12 @@ pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
     Ok(result)
 }
 
-/// [`inchi_norm`] behind the checks of what the reader allows and C does not; `Err(None)`: such an input.
-pub(super) fn from_atoms(atoms: &[InpAtom]) -> Result<String, Option<Unsupported>> {
+/// [`inchi_norm`] (`check_order`: [`inchi_norm_checked`]) behind the checks of what the reader allows and C does not;
+/// `Err(None)`: such an input.
+pub(super) fn from_atoms(
+    atoms: &[InpAtom],
+    check_order: bool,
+) -> Result<String, Option<Unsupported>> {
     // the released C refuses atoms with more than 20 bonds (the reader here allows 50)
     if atoms.iter().any(|a| a.valence > 20) {
         return Err(None);
@@ -30,7 +39,11 @@ pub(super) fn from_atoms(atoms: &[InpAtom]) -> Result<String, Option<Unsupported
     }) {
         return Err(None);
     }
-    let r = inchi_norm(atoms);
+    let r = if check_order {
+        inchi_norm_checked(atoms)
+    } else {
+        inchi_norm(atoms)
+    };
     if let Err(e) = &r {
         why!("NORMWHY {e:?}");
     }

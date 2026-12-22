@@ -5,7 +5,7 @@
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 C=${1:-$root/build-std/bin/inchi-1}
-R=$root/rust/target/release/inchi-simple
+R=$root/rust/scripts/inchi-simple-checked
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 sh "$root/rust/scripts/fetch_corpora.sh" "$t"
 h=$root/INCHI-1-TEST/tests/test_executable/data

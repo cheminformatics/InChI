@@ -7,7 +7,7 @@
 cd "$(dirname "$0")/.." || exit 1
 S=${1:?directory with the five sdf files}
 C=$PWD/../build-std/bin/inchi-1
-R=$PWD/target/release/inchi-simple
+R=$PWD/scripts/inchi-simple-checked
 sh scripts/diff_all.sh 2>&1 | grep -v '^unsupp'
 SHUFFLE=1 sh scripts/diff_all.sh 2>&1 | grep -v '^unsupp\|shuffled'
 SHUFFLE=2 sh scripts/diff_all.sh 2>&1 | grep -v '^unsupp\|shuffled'
