@@ -18,7 +18,18 @@ This builds `target/release/inchi-simple` (SDF to InChI) and `target/release/inc
 target/release/inchi-simple structures.sdf
 ```
 
-One line per record of the SDF file (V2000 and V3000):
+`structures.sdf` in this directory is an example with five structures (beta-pinene, trans-2,3-dimethylsuccinimide, aniline, cyclopropane-1,2,3-tricarboxylic acid, manganese(II) oxalate), taken from the InChI test set `InChI_TestSet_ext.sdf` with new titles. Run from `rust/`, it prints:
+
+```
+InChI=1S/C10H16/c1-7-4-5-8-6-9(7)10(8,2)3/h8-9H,1,4-6H2,2-3H3
+InChI=1S/C6H9NO2/c1-3-4(2)6(9)7-5(3)8/h3-4H,1-2H3,(H,7,8,9)/t3-,4-/m1/s1
+InChI=1S/C6H7N/c7-6-4-2-1-3-5-6/h1-5H,7H2
+InChI=1S/C6H6O6/c7-4(8)1-2(5(9)10)3(1)6(11)12/h1-3H,(H,7,8)(H,9,10)(H,11,12)
+InChI=1S/C2H2O4.Mn/c3-1(4)2(5)6;/h(H,3,4)(H,5,6);/q;+2/p-2
+ERROR 11
+```
+
+(`ERROR 11` is the end of the input.) The same strings come from the reference C `inchi-1`. The output has one line per record of the SDF file (V2000 and V3000):
 
 | Line | Meaning |
 |---|---|

@@ -7,7 +7,7 @@ All numbers below were measured on 2026-12-21/22 at commit `feb2fdf` plus the fi
 ## How to use it
 
 ```sh
-cargo build --release                                   # in rust/
+cargo build --release                                   # in rust/; structures.sdf (5 examples) is there too
 target/release/inchi-simple structures.sdf              # one InChI (or UNSUPPORTED / ERROR) per record
 target/release/inchi-simple structures.sdf | target/release/inchikey     # InChI and InChIKey
 target/release/inchi-simple --check-order structures.sdf                 # slower, refuses order-dependent cases
