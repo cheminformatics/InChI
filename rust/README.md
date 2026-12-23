@@ -1,5 +1,7 @@
 # InChI in Rust
 
+**This port was written by Claude** (Claude Code, Anthropic; the commits carry `Co-Authored-By: Claude Sonnet 5.5`), working with the project owner, who set the goals and decided what to test and what to ship. It is an independent, experimental port, not an official InChI release.
+
 A Rust port of Standard InChI (`InChI=1S`), checked against the released C `inchi-1` v1.07.5. It reads molfiles and SDF files and writes the InChI string; a second library turns an InChI into an InChIKey. Not finished: some structures are refused, and there is no C API yet. What works and how well: [STATUS.md](STATUS.md). History and the log: [PLANS.md](PLANS.md).
 
 ## Build
