@@ -17,7 +17,27 @@ All numbers below were measured on 2026-12-21/22 at commit `feb2fdf` plus the fi
 
 ## Two modes
 
-`inchi_simple` (and the `inchi-simple` binary) converts each structure once: the default. `inchi_simple_checked` (binary: `--check-order`) also converts four renumbered copies and refuses the structure (`OrderDependent`) if the string differs; it is about five times slower. The scripts that compare with C use the checked mode, except `ci_diff.sh`, which pins both.
+Both modes use the same algorithm and the same code. They differ only in how often the conversion is run.
+
+A canonical InChI must not depend on the order in which the input lists the atoms, and C never does. In the port a step in a few rare structures still does: renumbering the atoms can change the string, and then the answer can be wrong (compared with C). Known cases: CHEMBL4299504 and, in the shuffled copy of ext, record 1768; 2 in about 3.8 million structures.
+
+**Default: calculate once** (`inchi_simple`, `inchi-simple file.sdf`). Read the atoms in the order given, compute the InChI, return it. About 1.6 to 2 times the time of C. In the rare order-dependent cases it can return a wrong string without a warning.
+
+**Checked: calculate five times and compare** (`inchi_simple_checked`, `inchi-simple --check-order file.sdf`).
+1. Compute the InChI from the atoms as given.
+2. Make four copies of the same molecule with atoms and bonds in another order (one reversed, three shuffled) and compute their InChIs.
+3. If all five strings are equal, return that string. If any differ, refuse with `UNSUPPORTED OrderDependent` and return no string.
+
+About five times slower than the default (6 to 9 times the time of C). For an ordinary structure the two modes return the same string; they differ only on order-dependent ones, where the checked mode refuses and the default may be wrong.
+
+| | Default | Checked |
+|---|---|---|
+| Conversions per structure | 1 | 5 |
+| Time compared with C | 1.6x to 2x | 6x to 9x |
+| Order-dependent structure | may return a wrong string | refuses |
+| Wrong strings in all tests | 2 (see above) | 0 |
+
+The scripts that compare with C (`gate.sh`, `diff_all.sh`) use the checked mode, so their "0 wrong" is for the checked mode. `ci_diff.sh` pins both modes: the `fast-*` lines in `scripts/ci_baseline.txt` are the default mode (its shuffled ext line holds the 1 known mismatch). The checked mode is a safety net and not a different calculation; the lasting fix is to find and remove the order-dependent step, starting from the two cases above.
 
 ## Results: sets in the repository
 
