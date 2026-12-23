@@ -1,4 +1,4 @@
-# Plans, design notes and log (branch `rewrite`)
+# Plans, design notes and log (branch `rust-port`)
 
 Everything that was planned, learned and done, in order. [STATUS.md](STATUS.md) is the short overview. Entries in the log are cited by their number in brackets ("entry 358") from code comments and scripts.
 

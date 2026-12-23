@@ -1,4 +1,4 @@
-# Rust rewrite of InChI: status (branch `rewrite`)
+# Rust port of InChI: status (branch `rust-port`)
 
 A Rust port of Standard InChI (`InChI=1S`), compared with the released C `inchi-1` v1.07.5 as the reference.
 All numbers below were measured on 2026-12-21/22 at commit `feb2fdf` plus the file split, from the result files kept in
