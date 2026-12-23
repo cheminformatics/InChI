@@ -4,6 +4,17 @@ A Rust port of Standard InChI (`InChI=1S`), compared with the released C `inchi-
 All numbers below were measured on 2026-12-21/22 at commit `feb2fdf` plus the file split, from the result files kept in
 `~/auto/inchi-testdata/results-2026-12-21/` (not in the repository). History, evidence and the dated log: [PLANS.md](PLANS.md).
 
+## How to use it
+
+```sh
+cargo build --release                                   # in rust/
+target/release/inchi-simple structures.sdf              # one InChI (or UNSUPPORTED / ERROR) per record
+target/release/inchi-simple structures.sdf | target/release/inchikey     # InChI and InChIKey
+target/release/inchi-simple --check-order structures.sdf                 # slower, refuses order-dependent cases
+```
+
+Reads molfiles and SDF files (V2000, V3000) and writes Standard InChI. More (output format, using it from Rust, limits): [README.md](README.md).
+
 ## Phases
 
 | Phase | What | State |
