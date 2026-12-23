@@ -3,7 +3,7 @@
 # the synthetic tests (dsyn: D/T on N/O/S; dsyn2: mass shifts on heavy atoms; dsyn3: charge, bond-order, wedge and
 # element mutations) and the probe suite. Takes about 40 minutes. Needs target/release/inchi-simple (cargo build --release).
 # usage: gate.sh <dir with ext.sdf mcule.sdf pubfull.sdf ccdc.sdf alex.sdf>   (output ends with GATE-DONE)
-# Pass if: no line with MISMATCH / err-mismatch / "bad [1-9]" / 'BAD': [1-9], except the known ext 1690 family in dsyn3 (STATUS 391).
+# Pass if: no line with MISMATCH / err-mismatch / "bad [1-9]" / 'BAD': [1-9], except the known ext 1690 family in dsyn3 (PLANS.md entry 391).
 cd "$(dirname "$0")/.." || exit 1
 S=${1:?directory with the five sdf files}
 C=$PWD/../build-std/bin/inchi-1

@@ -1,6 +1,6 @@
 //! The ported removal chain of C's stereo canonicalisation as one function: `UnmarkNonStereo`, the known step
 //! (`SetKnown...`/`RemoveKnownNonStereo...`), the stereo tables of `FillAllStereoDescriptors` for one numbering and
-//! `RemoveCalculatedNonStereo...`. STATUS entries 358-360: the removal set does not depend on the numbering used.
+//! `RemoveCalculatedNonStereo...`. PLANS.md entries 358-360: the removal set does not depend on the numbering used.
 
 use super::calc::{remove_calculated_non_stereo, Fixed, State};
 use super::geom::Geometry;
