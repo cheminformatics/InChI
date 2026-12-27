@@ -119,3 +119,12 @@ fn equal_bond_layers_of_different_components_are_written_once() {
         "InChI=1S/C4H8O2.C3H8GeO2.C3H8N2S.C3H8O2Si/c2*1-3(5)4(2)6;1-4-5(2)3-6;1-3(4)6(2)5/h2*5-6H,1-2H3;3H2,1-2H3;4-5H,1-2H3/p+1/b2*4-3-;5-4-;6-3-"
     );
 }
+
+/// CHEMBL1981547: two equivalent ring bonds are dropped as symmetric and one stereo bond stays. C writes `/b32-28-`;
+/// the "doubtful" guard used to refuse this (9 ChEMBL records, PLANS.md entry 414).
+#[test]
+fn two_dropped_equivalent_bonds_with_a_bond_left_are_converted() {
+    let c = convert_molfile(include_bytes!("data/chembl_pair_b.sdf"), Mode::Default).unwrap();
+    assert!(c.inchi.starts_with("InChI=1S/C30H33N3OS/"));
+    assert!(c.inchi.ends_with("/b32-28-"));
+}
