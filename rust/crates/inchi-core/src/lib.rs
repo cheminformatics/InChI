@@ -458,13 +458,8 @@ fn write_inchi(
                     .join(",")
             })
             .collect();
-        let b_dup = (1..nb).any(|a| {
-            !btxt[a].is_empty()
-                && btxt[a] == btxt[a - 1]
-                && (!built[a].ported
-                    || built[a].ct != built[a - 1].ct
-                    || built[a].nat != built[a - 1].nat)
-        });
+        let b_dup =
+            (1..nb).any(|a| !btxt[a].is_empty() && btxt[a] == btxt[a - 1] && !built[a].ported);
         if !b_dup {
             if btxt.iter().any(|x| !x.is_empty()) {
                 s.push_str("/b");

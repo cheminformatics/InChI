@@ -493,11 +493,7 @@ fn finish_stereo(
     // (when nothing stays, as with two equivalent ring bonds that both go, C writes no stereo layer: 22 ChEMBL records)
     let nothing_stays = s.listed.bonds.is_empty() && s.listed.centres.is_empty();
     if s.doubtful & 9 != 0
-        || (s.doubtful & 4 != 0
-            && !nothing_stays
-            && s.dropped
-                .iter()
-                .any(|d| (d.0 && d.1 >= 2) || d.1 < 2 && !d.0))
+        || (s.doubtful & 4 != 0 && !nothing_stays && s.dropped.iter().any(|d| !d.0 && d.1 >= 2))
     {
         why!("WHY doubtful {}", s.doubtful);
         return Err(Unsupported::Stereo);

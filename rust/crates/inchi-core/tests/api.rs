@@ -108,3 +108,14 @@ fn stereo_types_are_those_of_c() {
         "InChI=1/C10H16/c1-7-4-5-8-6-9(7)10(8,2)3/h8-9H,1,4-6H2,2-3H3"
     );
 }
+
+/// Four components whose `/b` layers are equal in the first two although their elements differ (ext record 28): C
+/// writes `/b2*4-3-;5-4-;6-3-` (PLANS.md entry 413).
+#[test]
+fn equal_bond_layers_of_different_components_are_written_once() {
+    let c = convert_molfile(include_bytes!("data/ext_multi_b.sdf"), Mode::Default).unwrap();
+    assert_eq!(
+        c.inchi,
+        "InChI=1S/C4H8O2.C3H8GeO2.C3H8N2S.C3H8O2Si/c2*1-3(5)4(2)6;1-4-5(2)3-6;1-3(4)6(2)5/h2*5-6H,1-2H3;3H2,1-2H3;4-5H,1-2H3/p+1/b2*4-3-;5-4-;6-3-"
+    );
+}

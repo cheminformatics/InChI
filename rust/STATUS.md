@@ -49,14 +49,14 @@ Records that C itself rejects ("both reject") are listed separately. "Refused" i
 
 | Set | Records | Match | Refused | Both reject | Wrong |
 |---|---|---|---|---|---|
-| ext (`InChI_TestSet_ext`) | 2190 | 2113 | 76 | 1 | 0 |
-| ext, atoms shuffled (seed 1) | 2190 | 2113 | 76 | 1 | 0 |
+| ext (`InChI_TestSet_ext`) | 2190 | 2121 | 68 | 1 | 0 |
+| ext, atoms shuffled (seed 1) | 2190 | 2121 | 68 | 1 | 0 |
 | ccdc (organometallics) | 529 | 438 | 3 | 88 | 0 |
 | alex_clark | 6355 | 1976 | 2 | 4377 | 0 |
 | mcule_20000 | 20000 | 20000 | 0 | 0 | 0 |
 | pubfull (local, 62409 PubChem records) | 62409 | 62409 | 0 | 0 | 0 |
 
-Refusal reasons: ext `Isotopes` 61, `Stereo` 10, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3. alex `Isotopes` 2.
+Refusal reasons: ext `Isotopes` 61, `Stereo` 1, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3. alex `Isotopes` 2.
 
 ## Results: whole files, not in the repository
 
@@ -66,13 +66,13 @@ PubChem `Compound_100000001_100500000`, PubChem `Substance_097000001_097500000`,
 |---|---|---|---|---|---|
 | PubChem Compound | 464,595 | 464,595 | 0 | 0 | 0 |
 | PubChem Substance | 438,870 | 438,845 | 25 (`Isotopes`) | 0 | 0 |
-| ChEMBL 37 | 2,897,819 | 2,897,797 | 22 (`Stereo` 18, `Isotopes` 4) | 0 | 0 |
+| ChEMBL 37 | 2,897,819 | 2,897,806 | 13 (`Stereo` 9, `Isotopes` 4) | 0 | 0 |
 
 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
 ## Results: mutation tests (default mode)
 
-100,000-record samples of the three files, each mutated in seven ways (isotopic H, isotopic heavy atoms, charge, bond order, wedge bonds, element, atom shuffle), 3 seeds of 50,000 records each: 3,150,000 records in all, run with the final tree in the default mode: 3,038,422 match, 111,578 refused, 0 wrong, no crashes (entry 409). Most refusals in the bond kind are `OddBond` on the PubChem files, which have explicit H: the mutation makes a multiple bond to an H atom, an artefact of the test.
+100,000-record samples of the three files, each mutated in seven ways (isotopic H, isotopic heavy atoms, charge, bond order, wedge bonds, element, atom shuffle), 3 seeds of 50,000 records each: 3,150,000 records in all, run with the final tree in the default mode: 3,038,427 match, 111,573 refused, 0 wrong, no crashes (entries 409, 413). Most refusals in the bond kind are `OddBond` on the PubChem files, which have explicit H: the mutation makes a multiple bond to an H atom, an artefact of the test.
 
 ## Local gate (checked mode)
 
@@ -92,7 +92,7 @@ Before entry 410 and 411 the same samples took 52.2 s, 41.2 s and 53.3 s (1.7x, 
 
 ## Known gaps
 
-- Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (several stereo components with an isotopic layer, identical components with isotopic H), the multi-component stereo writer in some cases, odd bonds to hydrogen, one very symmetric structure.
+- Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (several stereo components with an isotopic layer, identical components with isotopic H), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
 - Not started: FixedH and the other options of phase 4 (only the stereo type is done), a C ABI.
