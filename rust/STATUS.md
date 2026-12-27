@@ -2,7 +2,7 @@
 
 A Rust port of Standard InChI (`InChI=1S`), compared with the released C `inchi-1` v1.07.5 as the reference.
 The numbers below were measured on 2026-12-21/22 and, for the tables marked 2026-12-27, on the working tree after entries 406 to 412 of [PLANS.md](PLANS.md), from the result files kept in
-`~/auto/inchi-testdata/results-2026-12-21/` (not in the repository). History, evidence and the dated log: [PLANS.md](PLANS.md).
+`~/auto/inchi-testdata/results-2026-12-21/` (not in the repository). History, evidence and the dated log: [PLANS.md](PLANS.md). Guide for agents and contributors: [AGENTS.md](AGENTS.md).
 
 ## How to use it
 

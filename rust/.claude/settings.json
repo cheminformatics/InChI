@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(cargo fmt *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo test *)",
+      "Bash(cargo build *)",
+      "Bash(scripts/ci_diff.sh)",
+      "Bash(bash -n *)",
+      "Bash(gh run list *-R cheminformatics/InChI*)",
+      "Bash(gh run view *-R cheminformatics/InChI*)",
+      "Bash(gh run watch *-R cheminformatics/InChI*)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh release edit *)",
+      "Bash(gh repo edit *)",
+      "Bash(cargo publish*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-cargo.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

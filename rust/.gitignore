@@ -1,1 +1,3 @@
 target/
+# the root .gitignore (upstream) ignores CLAUDE.md; the port tracks its own
+!CLAUDE.md

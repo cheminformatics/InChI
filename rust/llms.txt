@@ -1,0 +1,26 @@
+# InChI in Rust
+
+> A Rust port of Standard InChI (`InChI=1S`) and InChIKey, checked record by record against the released C `inchi-1` v1.07.5. It reads molfiles and SDF (V2000, V3000) and either writes the string or refuses with a reason; no wrong string is known.
+
+Rust 1.100.1 (`rust-toolchain.toml`), workspace of four crates. Branch `rust-port` of the InChI repository.
+
+## Guides
+
+- [AGENTS.md](AGENTS.md): Guide for AI agents and contributors: commands, verification per change type, definition of done, guardrails, repository map
+- [README.md](README.md): Build, command line, library use, limits, testing against C
+- [STATUS.md](STATUS.md): Current state and test results
+- [PLANS.md](PLANS.md): Port plan and the dated log of every step (entries 1 to 414)
+- [CHANGELOG.md](CHANGELOG.md): Release history
+
+## Crates
+
+- [crates/inchi-core/](crates/inchi-core/): Structure to InChI string (normalisation, tautomers, stereo, isotopes, canonical numbering, layers), the `inchi-simple` binary and the library API
+- [crates/inchi-mol/](crates/inchi-mol/): Molfile and SDF reader
+- [crates/inchi-data/](crates/inchi-data/): Atom array and element data
+- [crates/inchi-key/](crates/inchi-key/): InChIKey
+
+## Tooling
+
+- [scripts/ci_diff.sh](scripts/ci_diff.sh): Differential test against C on the sets in the repository, counts pinned in `scripts/ci_baseline.txt`
+- [scripts/gate.sh](scripts/gate.sh): Full local gate (about 40 minutes)
+- [scripts/build_std_oracle.sh](scripts/build_std_oracle.sh): Builds the C reference `inchi-1`

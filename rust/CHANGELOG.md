@@ -1,0 +1,18 @@
+# Changelog
+
+Notable changes to the Rust port. Format after [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The port is
+released as pre-releases of the form `rust-port-vX.Y.Z`; the dated log of every step is [PLANS.md](PLANS.md).
+
+## [Unreleased]
+
+### Added
+- Library API (`convert_molfile`, `convert_sdf`, `Options`, `Mode`, `StereoType`), streaming input, `-j N` threads, `--stereo none|rel|rac`.
+
+### Changed
+- The stereo removal chain starts from the numbering with the lowest stereo table; no order-dependent structure is known any more (entry 406).
+- Equal `/b` layers of different components are written once; the "doubtful" bond guard fires only on dropped groups of four or more (entries 413, 414).
+- Fewer refusals: ChEMBL 37 now has 4 refused of 2,897,819 records (0 wrong).
+
+## [0.1.0] - 2026-12-23
+
+First pre-release (`rust-port-v0.1.0`): Standard InChI and InChIKey for molfiles and SDF, checked against C `inchi-1` v1.07.5.
