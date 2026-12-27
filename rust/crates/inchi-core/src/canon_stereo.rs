@@ -495,3 +495,50 @@ pub fn canonical_stereo(
         chain: Err("not computed"),
     }
 }
+
+/// The index of the numbering with the lowest stereo table (the lower of the descriptors of the drawing and of its
+/// mirror image) over the elements `UnmarkNonStereo` leaves (`parity`, `far`): the numbering C's stereo search ends
+/// on, which the removal passes start from. The first of equal ones wins.
+pub fn lowest_table(
+    atoms: &[Atom],
+    geometry: &Geometry,
+    parity: &[u8],
+    far: &[Vec<u16>],
+    numberings: &[Vec<u16>],
+) -> usize {
+    let mut bonds = geometry.bonds.clone();
+    for (c, list) in bonds.iter_mut().enumerate() {
+        list.retain(|b| far[c].contains(&b.other));
+    }
+    let mut elements = Vec::new();
+    for c in 0..atoms.len() {
+        if bonds[c].is_empty() {
+            if parity[c] != 0 {
+                elements.push(Element::Centre(c));
+            }
+        } else {
+            elements.extend(
+                bonds[c]
+                    .iter()
+                    .filter(|b| (b.other as usize) < c)
+                    .map(|b| Element::Bond(c, b.other as usize)),
+            );
+        }
+    }
+    let present = vec![true; elements.len()];
+    let model = Model {
+        atoms,
+        parity: parity.to_vec(),
+        bonds,
+        elements,
+    };
+    let mut best: Option<(Descriptors, usize)> = None;
+    for (i, rank) in numberings.iter().enumerate() {
+        let (plain, inverted) = model.descriptors(rank, None, &present);
+        let key = plain.min(inverted);
+        if best.as_ref().is_none_or(|(b, _)| key < *b) {
+            best = Some((key, i));
+        }
+    }
+    best.map_or(0, |(_, i)| i)
+}

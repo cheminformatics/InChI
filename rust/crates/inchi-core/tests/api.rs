@@ -1,0 +1,110 @@
+//! The public way in (`convert_molfile`, `convert_sdf`) against the five structures of `rust/structures.sdf`, whose
+//! strings and keys are those of the reference C `inchi-1`.
+use inchi_core::{convert_molfile, convert_sdf, Error, Mode};
+
+const STRUCTURES: &[u8] = include_bytes!("../../../structures.sdf");
+
+const EXPECTED: [(&str, &str); 5] = [
+    (
+        "InChI=1S/C10H16/c1-7-4-5-8-6-9(7)10(8,2)3/h8-9H,1,4-6H2,2-3H3",
+        "WTARULDDTDQWMU-UHFFFAOYSA-N",
+    ),
+    (
+        "InChI=1S/C6H9NO2/c1-3-4(2)6(9)7-5(3)8/h3-4H,1-2H3,(H,7,8,9)/t3-,4-/m1/s1",
+        "KKDOXQYWUITYNG-QWWZWVQMSA-N",
+    ),
+    (
+        "InChI=1S/C6H7N/c7-6-4-2-1-3-5-6/h1-5H,7H2",
+        "PAYRUJLWNCNPSJ-UHFFFAOYSA-N",
+    ),
+    (
+        "InChI=1S/C6H6O6/c7-4(8)1-2(5(9)10)3(1)6(11)12/h1-3H,(H,7,8)(H,9,10)(H,11,12)",
+        "UVIRSBTTXOHPDA-UHFFFAOYSA-N",
+    ),
+    (
+        "InChI=1S/C2H2O4.Mn/c3-1(4)2(5)6;/h(H,3,4)(H,5,6);/q;+2/p-2",
+        "RGVLTEMOWXGQOS-UHFFFAOYSA-L",
+    ),
+];
+
+#[test]
+fn sdf_gives_one_result_per_record_and_stops_at_the_end() {
+    for mode in [Mode::Default, Mode::CheckOrder] {
+        let results: Vec<_> = convert_sdf(STRUCTURES, mode).collect();
+        assert_eq!(results.len(), 5);
+        for (r, (inchi, key)) in results.iter().zip(EXPECTED) {
+            let c = r.as_ref().expect("converted");
+            assert_eq!((c.inchi.as_str(), c.key.as_str()), (inchi, key));
+        }
+    }
+}
+
+#[test]
+fn molfile_is_the_first_record() {
+    let c = convert_molfile(STRUCTURES, Mode::Default).unwrap();
+    assert_eq!(c.inchi, EXPECTED[0].0);
+    assert_eq!(c.key, EXPECTED[0].1);
+}
+
+#[test]
+fn input_that_is_no_molfile_is_an_error_not_a_panic() {
+    assert!(matches!(
+        convert_molfile(b"this is not a molfile\n", Mode::Default),
+        Err(Error::Read(_))
+    ));
+    assert!(matches!(
+        convert_molfile(b"", Mode::Default),
+        Err(Error::Read(_))
+    ));
+    let results: Vec<_> = convert_sdf(&b"\x00\xff garbage\n$$$$\n"[..], Mode::Default).collect();
+    assert!(results.iter().all(|r| r.is_err()));
+}
+
+/// C's strings and keys for structure 2 of `structures.sdf` (the only one with stereo) under `-SNon`, `-SRel`, `-SRac`.
+#[test]
+fn stereo_types_are_those_of_c() {
+    use inchi_core::{convert_sdf_with, Options, StereoType};
+    let second = |stereo| {
+        convert_sdf_with(
+            STRUCTURES,
+            Options {
+                stereo,
+                ..Options::default()
+            },
+        )
+        .nth(1)
+        .unwrap()
+        .unwrap()
+    };
+    let non = second(StereoType::None);
+    assert_eq!(
+        non.inchi,
+        "InChI=1S/C6H9NO2/c1-3-4(2)6(9)7-5(3)8/h3-4H,1-2H3,(H,7,8,9)"
+    );
+    let rel = second(StereoType::Relative);
+    assert_eq!(
+        rel.inchi,
+        "InChI=1/C6H9NO2/c1-3-4(2)6(9)7-5(3)8/h3-4H,1-2H3,(H,7,8,9)/t3-,4-/s2"
+    );
+    assert_eq!(rel.key, "KKDOXQYWUITYNG-SEFKMRKONA-N");
+    let rac = second(StereoType::Racemic);
+    assert_eq!(
+        rac.inchi,
+        "InChI=1/C6H9NO2/c1-3-4(2)6(9)7-5(3)8/h3-4H,1-2H3,(H,7,8,9)/t3-,4-/s3"
+    );
+    // a structure without stereo changes only its prefix (and not even that under -SNon)
+    let flat = convert_sdf_with(
+        STRUCTURES,
+        Options {
+            stereo: StereoType::Racemic,
+            ..Options::default()
+        },
+    )
+    .next()
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        flat.inchi,
+        "InChI=1/C10H16/c1-7-4-5-8-6-9(7)10(8,2)3/h8-9H,1,4-6H2,2-3H3"
+    );
+}

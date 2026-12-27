@@ -9,12 +9,64 @@ macro_rules! why {
     };
 }
 
+/// Time spent per stage, summed per thread; only in builds with the `timing` feature (profiling aid).
+#[cfg(feature = "timing")]
+pub mod timing {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::time::Duration;
+    thread_local! {
+        static STAGES: RefCell<BTreeMap<&'static str, (Duration, u64)>> = const { RefCell::new(BTreeMap::new()) };
+    }
+    pub fn add(name: &'static str, d: Duration) {
+        STAGES.with(|s| {
+            let mut s = s.borrow_mut();
+            let e = s.entry(name).or_default();
+            e.0 += d;
+            e.1 += 1;
+        });
+    }
+    /// The stages of this thread so far, as (name, total time, calls), and start over.
+    pub fn take() -> Vec<(&'static str, Duration, u64)> {
+        STAGES.with(|s| {
+            std::mem::take(&mut *s.borrow_mut())
+                .into_iter()
+                .map(|(k, (d, n))| (k, d, n))
+                .collect()
+        })
+    }
+}
+
+/// `stage!("name", expr)`: `expr`, timed under `name` in builds with the `timing` feature (stages nest: the times are
+/// inclusive).
+macro_rules! stage {
+    ($name:expr, $e:expr) => {{
+        #[cfg(feature = "timing")]
+        let started = std::time::Instant::now();
+        let result = $e;
+        #[cfg(feature = "timing")]
+        $crate::timing::add($name, started.elapsed());
+        result
+    }};
+}
+
+mod api;
+
+/// Makes `cargo test` compile the Rust example of `rust/README.md`.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+pub struct ReadmeExamples;
+
 pub mod canon;
 pub mod canon_stereo;
 mod from_norm;
 pub mod layers;
 pub mod norm;
 pub mod stereo;
+pub use api::{
+    convert_molfile, convert_molfile_with, convert_sdf, convert_sdf_with, with_stereo_type,
+    Converted, Error, Mode, Options, StereoType,
+};
 pub use from_norm::{
     canonical_stereo_of, canonical_stereo_of_iso, canonical_tables, inchi_norm, inchi_norm_checked,
     CanonicalTables,
@@ -258,9 +310,6 @@ fn write_inchi(
             i = j;
         }
     }
-    let has_st = built
-        .iter()
-        .any(|c| !c.stereo.is_empty() || !c.bstereo.is_empty() || c.ilayer);
     // equal structures that differ in charge and in isotopes: C compares the isotopic layer before the charge (ccdc, alex
     // probes), the order used here compares the charge first
     if iso_out
@@ -278,15 +327,6 @@ fn write_inchi(
         return Err(Unsupported::Isotopes);
     }
     if iso_out && built.iter().any(|c| c.meso && !c.ported) {
-        return Err(Unsupported::Isotopes);
-    }
-    if iso_out
-        && (p_layer != 0
-            || (has_st
-                && (1..built.len()).any(|j| {
-                    compare_components(&built[j - 1], &built[j]) == std::cmp::Ordering::Equal
-                })))
-    {
         return Err(Unsupported::Isotopes);
     }
     let mut iso_sfx = String::new();
@@ -950,6 +990,27 @@ mod tests {
             inchi(&mol(&["C", "N", "S", "C", "C", "N", "O", "N"], &bonds)).unwrap(),
             "InChI=1S/C3H7N3OS/c4-2(7)1-8-3(5)6/h1H2,(H2,4,7)(H3,5,6)"
         );
+    }
+
+    /// A centre whose neighbours are two equivalent pairs with undefined stereo of their own gets `?` from C
+    /// whatever the order of the atoms (ext 1768: two copies of one structure). The removal passes used to start from
+    /// whichever equivalent numbering the labelling happened to give, and lowered the centre in only some orders.
+    #[test]
+    fn stereo_centre_does_not_depend_on_the_atom_order() {
+        let sdf = include_str!("../tests/data/ext1768.sdf");
+        let mut r = SdfReader::new(sdf.as_bytes());
+        let rec = r.next_record(Options::default());
+        let a = read_inp_atoms(&rec.molecule.unwrap(), rec.err, AtomOptions::default());
+        let atoms = &a.atoms[..a.num_atoms as usize];
+        let c = "InChI=1S/2C17H24Cl4/c2*1-5-6(2)9(5)17(10-7(3)8(10)4,11-13(18)14(11)19)12-15(20)16(12)21/h2*5-16H,1-4H3/t2*5-,6+,7-,8+,9?,10?,11?,12?,13-,14+,15-,16+,17?";
+        assert_eq!(inchi_simple(atoms).unwrap(), c);
+        for seed in 0..40 {
+            assert_eq!(
+                inchi_simple(&renumber(atoms, seed)).unwrap(),
+                c,
+                "seed {seed}"
+            );
+        }
     }
 
     /// two symmetry-equivalent mobile groups, one numbered inside the other: C lists the inner one first (CHEMBL4589472)

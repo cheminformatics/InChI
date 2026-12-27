@@ -1,4 +1,5 @@
-//! Profiling aid: per-record time of the whole conversion. Prints `<micros> <atoms> <index>` per record to stdout.
+//! Profiling aid: per-record time of the whole conversion. Prints `<micros> <atoms> <index>` per record to stdout;
+//! built with `--features timing` it also prints the time per stage (inclusive, stages nest) to stderr at the end.
 use inchi_core::inchi_simple;
 use inchi_mol::{read_inp_atoms, AtomOptions, Options, SdfReader};
 use std::time::Instant;
@@ -26,6 +27,14 @@ fn main() {
         i += 1;
         if rec.err == 11 || rdr.at_eof() {
             break;
+        }
+    }
+    #[cfg(feature = "timing")]
+    {
+        let mut stages = inchi_core::timing::take();
+        stages.sort_by_key(|&(_, d, _)| std::cmp::Reverse(d));
+        for (name, d, calls) in stages {
+            eprintln!("{name:<20} {:>10.3} s {calls:>9} calls", d.as_secs_f64());
         }
     }
 }

@@ -7,11 +7,14 @@ description = "InChI generation pipeline (canonical numbering and layer strings)
 
 [dependencies]
 inchi-data = { path = "../inchi-data" }
+inchi-key = { path = "../inchi-key" }
 inchi-mol = { path = "../inchi-mol" }
 
 [features]
 # print on stderr why a structure is declined
 trace = []
+# per-stage times of the conversion (see the `inchi-time` binary)
+timing = []
 
 [[bin]]
 name = "inchi-simple"
