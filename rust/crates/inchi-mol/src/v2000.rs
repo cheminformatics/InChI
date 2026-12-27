@@ -77,6 +77,13 @@ impl<'a> SdfReader<'a> {
             src: LineSource::new(data),
         }
     }
+    /// Records read from a stream (a file, standard input) through a buffer, the same as [`SdfReader::new`] over its
+    /// whole content but without holding it in memory.
+    pub fn from_reader(reader: impl std::io::Read + 'a) -> Self {
+        Self {
+            src: LineSource::from_reader(reader),
+        }
+    }
     pub fn at_eof(&self) -> bool {
         self.src.at_eof()
     }

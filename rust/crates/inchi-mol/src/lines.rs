@@ -86,10 +86,23 @@ fn cstr_has_newline(b: &[u8]) -> bool {
     false
 }
 
+/// Where the bytes come from: a slice in memory, or a stream read through a buffer.
+enum Bytes<'a> {
+    Slice {
+        data: &'a [u8],
+        pos: usize,
+    },
+    Stream {
+        reader: Box<dyn std::io::Read + 'a>,
+        buf: Vec<u8>,
+        pos: usize,
+        len: usize,
+    },
+}
+
 /// A byte source yielding lines the way the C reader does.
 pub struct LineSource<'a> {
-    data: &'a [u8],
-    pos: usize,
+    bytes: Bytes<'a>,
     /// Mirrors C `feof(f)`: set once a read attempt actually ran into end of input.
     eof_hit: bool,
 }
@@ -97,10 +110,61 @@ pub struct LineSource<'a> {
 impl<'a> LineSource<'a> {
     pub fn new(data: &'a [u8]) -> Self {
         Self {
-            data,
-            pos: 0,
+            bytes: Bytes::Slice { data, pos: 0 },
             eof_hit: false,
         }
+    }
+
+    /// Lines read from a stream through a buffer of 64 KiB; the file is never held in memory as a whole. A read error
+    /// counts as end of input.
+    pub fn from_reader(reader: impl std::io::Read + 'a) -> Self {
+        Self {
+            bytes: Bytes::Stream {
+                reader: Box::new(reader),
+                buf: vec![0; 1 << 16],
+                pos: 0,
+                len: 0,
+            },
+            eof_hit: false,
+        }
+    }
+
+    /// The next byte, or `None` at the end of the input (which also sets `feof`).
+    fn next_byte(&mut self) -> Option<u8> {
+        let c = match &mut self.bytes {
+            Bytes::Slice { data, pos } => {
+                let c = data.get(*pos).copied();
+                *pos += usize::from(c.is_some());
+                c
+            }
+            Bytes::Stream {
+                reader,
+                buf,
+                pos,
+                len,
+            } => {
+                if *pos >= *len {
+                    *pos = 0;
+                    *len = loop {
+                        match reader.read(buf) {
+                            Ok(n) => break n,
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                            Err(_) => break 0,
+                        }
+                    };
+                }
+                if *pos < *len {
+                    *pos += 1;
+                    Some(buf[*pos - 1])
+                } else {
+                    None
+                }
+            }
+        };
+        if c.is_none() {
+            self.eof_hit = true;
+        }
+        c
     }
 
     /// Equivalent of C `feof()` on the underlying stream.
@@ -112,12 +176,9 @@ impl<'a> LineSource<'a> {
     fn raw_fgets(&mut self, size: usize) -> Option<Vec<u8>> {
         let mut out = Vec::new();
         while out.len() < size - 1 {
-            if self.pos >= self.data.len() {
-                self.eof_hit = true;
+            let Some(c) = self.next_byte() else {
                 break;
-            }
-            let c = self.data[self.pos];
-            self.pos += 1;
+            };
             out.push(c);
             if c == b'\n' {
                 break;
@@ -132,13 +193,7 @@ impl<'a> LineSource<'a> {
 
     /// `fgetc(f)`: `None` at end of input (and `feof` becomes true).
     fn getc(&mut self) -> Option<u8> {
-        if self.pos >= self.data.len() {
-            self.eof_hit = true;
-            return None;
-        }
-        let c = self.data[self.pos];
-        self.pos += 1;
-        Some(c)
+        self.next_byte()
     }
 
     /// `get_V3000_input_line_to_strbuf`: reads one logical V3000 line (joining `-` continuations,
