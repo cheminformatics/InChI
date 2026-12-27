@@ -22,7 +22,7 @@ target/release/inchi-simple structures.sdf
 
 `structures.sdf` in this directory is an example with five structures (beta-pinene, trans-2,3-dimethylsuccinimide, aniline, cyclopropane-1,2,3-tricarboxylic acid, manganese(II) oxalate), taken from the InChI test set `InChI_TestSet_ext.sdf` with new titles. Run from `rust/`, it prints:
 
-```
+```text
 InChI=1S/C10H16/c1-7-4-5-8-6-9(7)10(8,2)3/h8-9H,1,4-6H2,2-3H3
 InChI=1S/C6H9NO2/c1-3-4(2)6(9)7-5(3)8/h3-4H,1-2H3,(H,7,8,9)/t3-,4-/m1/s1
 InChI=1S/C6H7N/c7-6-4-2-1-3-5-6/h1-5H,7H2
@@ -41,6 +41,19 @@ ERROR 11
 
 InChIKeys: `target/release/inchi-simple structures.sdf | target/release/inchikey` prints `<InChI><tab><InChIKey>` for every InChI line and ignores the others.
 
+### Standard input, streaming, threads
+
+`inchi-simple -` reads standard input. The input is read as a stream, so a file of any size takes a few megabytes of memory. `-j N` converts the records on N threads (`-j 0`: one per core); the output is the same as with one thread, in the order of the records:
+
+```sh
+target/release/inchi-simple -j 0 structures.sdf
+zcat chembl.sdf.gz | target/release/inchi-simple -j 8 - | target/release/inchikey
+```
+
+### Stereo type
+
+`--stereo none|rel|rac` writes what C writes under `-SNon`, `-SRel`, `-SRac` (the default is `abs`, C's `-SAbs`): `none` drops the stereo layers and keeps the `S` of a Standard InChI, `rel` and `rac` drop `/m`, write `/s2` or `/s3`, and give a non-standard `InChI=1/...` string (and a key ending `NA`). On every record the port answers in ext, ccdc, mcule, pubfull, alex_clark and 100,000-record ChEMBL and PubChem Substance samples (also isotopically mutated ones) every string is one of C's (`scripts/diff_stereo.sh`).
+
 ### Default and checked mode
 
 By default each structure is converted once. `--check-order` converts it five times (the atoms as given and four renumbered copies) and refuses with `UNSUPPORTED OrderDependent` if the strings differ:
@@ -49,39 +62,41 @@ By default each structure is converted once. `--check-order` converts it five ti
 target/release/inchi-simple --check-order structures.sdf
 ```
 
-The default is about 1.6 to 2 times the time of C and, in very rare structures (2 known in about 3.8 million), can return a wrong string; the checked mode is about five times slower than the default and has not returned a wrong string in any test. For ordinary structures both modes give the same string. Details: [STATUS.md](STATUS.md), "Two modes".
+The default has returned no wrong string in any test (3.8 million whole-file records, their shuffled copies, 3.15 million mutations); two structures once depended on the atom order and were fixed (PLANS.md entry 406). The checked mode is the safety net: about five times slower, it refuses a structure whose string would depend on the order. For ordinary structures both modes give the same string. Details: [STATUS.md](STATUS.md), "Two modes".
 
 ## From Rust
 
-The crates are in `crates/` (path dependencies, not published): `inchi-mol` reads molfiles into an atom array, `inchi-core` makes the InChI, `inchi-key` the key, `inchi-data` holds the element table.
+The crates are in `crates/` (path dependencies, not published): `inchi-core` has the entry points, `inchi-mol` reads molfiles, `inchi-key` computes keys, `inchi-data` holds the element table.
 
-```rust
-use inchi_core::inchi_simple; // inchi_simple_checked is the checked mode
-use inchi_mol::{read_inp_atoms, AtomOptions, Options, SdfReader};
+One molfile or SDF record to InChI and InChIKey:
 
-let data = std::fs::read("structures.sdf")?;
-let mut reader = SdfReader::new(&data);
-let record = reader.next_record(Options::default());
-if let Some(molecule) = &record.molecule {
-    let atoms = read_inp_atoms(molecule, record.err, AtomOptions::default());
-    let atoms = &atoms.atoms[..atoms.num_atoms as usize];
-    match inchi_simple(atoms) {                  // or inchi_simple_checked(atoms)
-        Ok(inchi) => {
-            let key = inchi_key::inchi_key_from_inchi(&inchi).unwrap().key;
-            println!("{inchi}\n{key}");
+```rust,no_run
+use inchi_core::{convert_molfile, convert_sdf, Mode};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // the first record of a molfile or SDF held in memory
+    let data = std::fs::read("structures.sdf")?;
+    let first = convert_molfile(&data, Mode::Default)?;
+    println!("{}\n{}", first.inchi, first.key);
+
+    // every record of a file, read as a stream: one result per record, in order
+    for result in convert_sdf(std::fs::File::open("structures.sdf")?, Mode::Default) {
+        match result {
+            Ok(c) => println!("{}  {}", c.key, c.inchi),
+            Err(e) => println!("{e}"), // declined (Error::Unsupported) or unreadable (Error::Read)
         }
-        Err(reason) => println!("not supported: {reason:?}"),
     }
+    Ok(())
 }
 ```
 
-`bin/inchi_simple.rs` in `crates/inchi-core/src` is the complete version of this loop (all records, error handling).
+`Mode::Default` converts once, `Mode::CheckOrder` is the checked mode; `convert_molfile_with` and `convert_sdf_with` take `Options { mode, stereo }` (`StereoType::Absolute`, `None`, `Relative`, `Racemic`). Lower level: `inchi_mol::SdfReader` (`new` for bytes, `from_reader` for a stream) and `read_inp_atoms` give the atom array, `inchi_core::inchi_simple(atoms)` and `inchi_simple_checked(atoms)` the string; `bin/inchi_simple.rs` is the complete loop. The example above is compiled by `cargo test`.
 
 ## Limits
 
-- Input is a molfile or SDF (V2000, V3000); output is Standard InChI only, with no options (no FixedH, no reconnected metals, no AuxInfo).
+- Input is a molfile or SDF (V2000, V3000); output is Standard InChI, with the stereo types above as the only option (no FixedH, no reconnected metals, no AuxInfo).
 - Structures the port does not cover are refused, not answered: 0 of 20000 in the mcule set, about 5% of the `ext` test set; the exact numbers per set are in [STATUS.md](STATUS.md).
-- No C API or other language bindings yet (phase 5).
+- A Rust API (above) but no C API or other language bindings yet.
 
 ## Testing against C
 

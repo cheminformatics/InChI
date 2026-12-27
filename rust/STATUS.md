@@ -1,7 +1,7 @@
 # Rust port of InChI: status (branch `rust-port`)
 
 A Rust port of Standard InChI (`InChI=1S`), compared with the released C `inchi-1` v1.07.5 as the reference.
-All numbers below were measured on 2026-12-21/22 at commit `feb2fdf` plus the file split, from the result files kept in
+The numbers below were measured on 2026-12-21/22 and, for the tables marked 2026-12-27, on the working tree after entries 406 to 412 of [PLANS.md](PLANS.md), from the result files kept in
 `~/auto/inchi-testdata/results-2026-12-21/` (not in the repository). History, evidence and the dated log: [PLANS.md](PLANS.md).
 
 ## How to use it
@@ -10,6 +10,8 @@ All numbers below were measured on 2026-12-21/22 at commit `feb2fdf` plus the fi
 cargo build --release                                   # in rust/; structures.sdf (5 examples) is there too
 target/release/inchi-simple structures.sdf              # one InChI (or UNSUPPORTED / ERROR) per record
 target/release/inchi-simple structures.sdf | target/release/inchikey     # InChI and InChIKey
+target/release/inchi-simple -j 0 structures.sdf                          # all cores, same output
+target/release/inchi-simple --stereo rel structures.sdf                  # C's -SRel (also none, rac)
 target/release/inchi-simple --check-order structures.sdf                 # slower, refuses order-dependent cases
 ```
 
@@ -23,91 +25,81 @@ Reads molfiles and SDF files (V2000, V3000) and writes Standard InChI. More (out
 | 1 | InChIKey (`inchi-key`) | done |
 | 2 | Molfile/SDF reader V2000 and V3000, atom array (`inchi-mol`, `inchi-data`) | done |
 | 3 | Structure to InChI string (`inchi-core`): normalisation, tautomers, stereo, isotopes, canonical numbering, layers | done for most structures; the rest is refused with a reason (`Unsupported`) |
-| 4 | Extended features | not started |
-| 5 | C ABI / API | not started |
+| 4 | Extended features | one option: stereo type (`-SNon`, `-SRel`, `-SRac`); FixedH and the rest not started |
+| 5 | C ABI / API | Rust API done (`convert_molfile`, `convert_sdf`); no C ABI |
 
 ## Two modes
-
-Both modes use the same algorithm and the same code. They differ only in how often the conversion is run.
-
-A canonical InChI must not depend on the order in which the input lists the atoms, and C never does. In the port a step in a few rare structures still does: renumbering the atoms can change the string, and then the answer can be wrong (compared with C). Known cases: CHEMBL4299504 and, in the shuffled copy of ext, record 1768; 2 in about 3.8 million structures.
-
-**Default: calculate once** (`inchi_simple`, `inchi-simple file.sdf`). Read the atoms in the order given, compute the InChI, return it. About 1.6 to 2 times the time of C. In the rare order-dependent cases it can return a wrong string without a warning.
-
-**Checked: calculate five times and compare** (`inchi_simple_checked`, `inchi-simple --check-order file.sdf`).
-1. Compute the InChI from the atoms as given.
-2. Make four copies of the same molecule with atoms and bonds in another order (one reversed, three shuffled) and compute their InChIs.
-3. If all five strings are equal, return that string. If any differ, refuse with `UNSUPPORTED OrderDependent` and return no string.
-
-About five times slower than the default (6 to 9 times the time of C). For an ordinary structure the two modes return the same string; they differ only on order-dependent ones, where the checked mode refuses and the default may be wrong.
 
 | | Default | Checked |
 |---|---|---|
 | Conversions per structure | 1 | 5 |
-| Time compared with C | 1.6x to 2x | 6x to 9x |
-| Order-dependent structure | may return a wrong string | refuses |
-| Wrong strings in all tests | 2 (see above) | 0 |
+| Time compared with C | 1.4x to 1.7x | 6x to 9x |
+| Order-dependent structure | none known (entry 406) | refuses |
+| Wrong strings in all tests | 0 | 0 |
 
-The scripts that compare with C (`gate.sh`, `diff_all.sh`) use the checked mode, so their "0 wrong" is for the checked mode. `ci_diff.sh` pins both modes: the `fast-*` lines in `scripts/ci_baseline.txt` are the default mode (its shuffled ext line holds the 1 known mismatch). The checked mode is a safety net and not a different calculation; the lasting fix is to find and remove the order-dependent step, starting from the two cases above.
+**Default: calculate once** (`inchi_simple`, `inchi-simple file.sdf`). Read the atoms in the order given, compute the InChI, return it.
 
-## Results: sets in the repository
+**Checked: calculate five times** (`inchi_simple_checked`, `inchi-simple --check-order`). Convert the atoms as given and four renumbered copies; if all five strings are equal, return it, otherwise refuse with `UNSUPPORTED OrderDependent`. About five times slower.
 
-Records that C itself rejects ("both reject") are listed separately. "Refused" is `UNSUPPORTED`: Rust declines to answer. "Wrong" is a different string from C.
+Two structures (CHEMBL4299504 and shuffled ext record 1768) depended on the atom order in the default mode; entry 406 found the step (the stereo removal chain started from an arbitrary numbering) and fixed it. Since then no structure is known whose string depends on the order, in 3.8 million whole-file records, their shuffled copies and 3.15 million mutations. The checked mode is kept as a safety net; the scripts that compare with C (`gate.sh`, `diff_all.sh`) use it, and `ci_diff.sh` pins both modes (the `fast-*` lines in `scripts/ci_baseline.txt` are the default mode).
 
-| Set | Records | Match (checked / default) | Refused (checked / default) | Both reject | Wrong (checked / default) |
+## Results: sets in the repository (checked mode and default mode give the same counts)
+
+Records that C itself rejects ("both reject") are listed separately. "Refused" is `UNSUPPORTED`: Rust declines to answer. "Wrong" is a different string from C. Measured 2026-12-27.
+
+| Set | Records | Match | Refused | Both reject | Wrong |
 |---|---|---|---|---|---|
-| ext (`InChI_TestSet_ext`) | 2190 | 2085 / 2087 | 104 / 102 | 1 | 0 / 0 |
-| ext, atoms shuffled (seed 1) | 2190 | 2086 / 2086 | 103 / 102 | 1 | 0 / 1 |
-| ccdc (organometallics) | 529 | 437 / 437 | 4 / 4 | 88 | 0 / 0 |
-| alex_clark | 6355 | 1975 / 1975 | 3 / 3 | 4377 | 0 / 0 |
-| mcule_20000 | 20000 | 20000 / 20000 | 0 / 0 | 0 | 0 / 0 |
-| pubfull (local, 62409 PubChem records) | 62409 | 62409 / 62409 | 0 / 0 | 0 | 0 / 0 |
+| ext (`InChI_TestSet_ext`) | 2190 | 2113 | 76 | 1 | 0 |
+| ext, atoms shuffled (seed 1) | 2190 | 2113 | 76 | 1 | 0 |
+| ccdc (organometallics) | 529 | 438 | 3 | 88 | 0 |
+| alex_clark | 6355 | 1976 | 2 | 4377 | 0 |
+| mcule_20000 | 20000 | 20000 | 0 | 0 | 0 |
+| pubfull (local, 62409 PubChem records) | 62409 | 62409 | 0 | 0 | 0 |
 
-Refusal reasons: ext (default) `Isotopes` 87, `Stereo` 10, `OddBond` 4, `TooSymmetric` 1; the checked mode adds `OrderDependent` 2 (shuffled: 1). ccdc `OddBond` 3, `Isotopes` 1. alex `Isotopes` 3.
+Refusal reasons: ext `Isotopes` 61, `Stereo` 10, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3. alex `Isotopes` 2.
 
 ## Results: whole files, not in the repository
 
-PubChem `Compound_100000001_100500000`, PubChem `Substance_097000001_097500000`, ChEMBL 37; compared record by record with C, and again with every record's atoms and bonds shuffled.
+PubChem `Compound_100000001_100500000`, PubChem `Substance_097000001_097500000`, ChEMBL 37; compared record by record with C in the default mode, and again with every record's atoms and bonds shuffled. Measured 2026-12-27 with the final tree.
 
-| File | Records | Match | Refused | Wrong (checked / default) | Shuffled: wrong (checked / default) |
+| File | Records | Match | Refused | Wrong | Shuffled: wrong |
 |---|---|---|---|---|---|
-| PubChem Compound | 464,595 | 464,595 | 0 | 0 / 0 | 0 / 0 |
-| PubChem Substance | 438,870 | 438,696 | 174 (`Isotopes`) | 0 / 0 | 0 / 0 |
-| ChEMBL 37 | 2,897,819 | 2,897,608 | 211 checked, 210 default (`Isotopes` 175, `Stereo` 35, checked also `OrderDependent` 1) | 0 / 1 | 0 / 1 |
+| PubChem Compound | 464,595 | 464,595 | 0 | 0 | 0 |
+| PubChem Substance | 438,870 | 438,845 | 25 (`Isotopes`) | 0 | 0 |
+| ChEMBL 37 | 2,897,819 | 2,897,797 | 22 (`Stereo` 18, `Isotopes` 4) | 0 | 0 |
 
-The one wrong string in the default mode is CHEMBL4299504; the checked mode refuses it. 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs.
+32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
-## Results: mutation tests (checked mode only)
+## Results: mutation tests (default mode)
 
-100,000-record samples of the three files, each mutated in seven ways (isotopic H, isotopic heavy atoms, charge, bond order, wedge bonds, element, atom shuffle), 3 seeds of 50,000 records each: 3,150,000 records, 3,038,031 match, 111,969 refused, 0 wrong, no crashes. Most refusals are `OddBond` from the bond mutation on PubChem files, which have explicit H: the mutation makes a multiple bond to an H atom (checked record by record in one run: all of them), an artefact of the test. The mutation runs have not been repeated in the default mode.
+100,000-record samples of the three files, each mutated in seven ways (isotopic H, isotopic heavy atoms, charge, bond order, wedge bonds, element, atom shuffle), 3 seeds of 50,000 records each: 3,150,000 records in all, run with the final tree in the default mode: 3,038,422 match, 111,578 refused, 0 wrong, no crashes (entry 409). Most refusals in the bond kind are `OddBond` on the PubChem files, which have explicit H: the mutation makes a multiple bond to an H atom, an artefact of the test.
 
-## Local gate (checked mode, 2026-12-21)
+## Local gate (checked mode)
 
 `scripts/gate.sh`: 0 mismatches on all sets, plain and with two atom shuffles; the three mutation fuzzers (`dsyn`, `dsyn2`, `dsyn3`) clean except the known ext 1690 family (undefined ring stereo, [PLANS.md](PLANS.md) entry 391); probe suite 0 bad. CI (`.github/workflows/rust.yml`) runs format, clippy, tests and `scripts/ci_diff.sh` with the counts pinned in `scripts/ci_baseline.txt`.
 
 ## Speed
 
-Single thread, one pinned core, warm cache, 100,000-record samples, median of 3 runs (ChEMBL checked: 2), i9-14900KF under WSL2. C: `inchi-1 -AuxNone -NoLabels`, gcc `-O3`. Rust: `cargo build --release` without LTO.
+Single thread, one pinned core, warm cache, 100,000-record samples, median of 3 runs, i9-14900KF under WSL2, measured 2026-12-27 with the final tree (entry 410). C: `inchi-1 -AuxNone -NoLabels`, gcc `-O3`. Rust: `cargo build --release` without LTO, default mode. The checked mode was not timed again (earlier: 6.3x to 9.1x the time of C).
 
-| Sample | C | Rust, default | Rust, checked | Peak memory C / Rust |
-|---|---|---|---|---|
-| PubChem Compound | 31.5 s | 52.2 s (1.7x) | 205.7 s (6.5x) | 80 MB / 780 MB |
-| PubChem Substance | 26.4 s | 41.2 s (1.6x) | 167.3 s (6.3x) | 77 MB / 483 MB |
-| ChEMBL | 26.5 s | 53.3 s (2.0x) | 241.2 s (9.1x) | 77 MB / 278 MB |
+| Sample | C | Rust, default | Peak memory Rust |
+|---|---|---|---|
+| PubChem Compound | 32.1 s | 43.7 s (1.4x) | 30 MB |
+| PubChem Substance | 26.5 s | 36.9 s (1.4x) | 213 MB |
+| ChEMBL | 26.6 s | 45.2 s (1.7x) | 23 MB |
 
-Rust reads the whole input file into memory, which explains most of its memory. The remaining 1.6 to 2.0 times the time of C is spread evenly over the conversion (no slow records: in a 20,000-record profile the slowest 1,000 took 10% of the time); where it goes has not been profiled.
+Before entry 410 and 411 the same samples took 52.2 s, 41.2 s and 53.3 s (1.7x, 1.6x, 2.0x). The input is now read as a stream; the 213 MB of the Substance sample is one very large record, not the file. `-j N` divides the time across threads with identical output (about 2x at `-j 4` and 2.4x at `-j 8` on a loaded machine; not measured on an idle one).
 
 ## Known gaps
 
-- Refused structures (the counts above): isotopes in positions the port does not cover, some stereo cases, odd bonds to hydrogen, one very symmetric structure.
-- Default mode: structures whose string depends on the atom order can come out wrong (2 known: CHEMBL4299504 and shuffled ext record 1768). The checked mode refuses them.
+- Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (several stereo components with an isotopic layer, identical components with isotopic H), the multi-component stereo writer in some cases, odd bonds to hydrogen, one very symmetric structure.
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
-- Not started: phases 4 and 5.
+- Not started: FixedH and the other options of phase 4 (only the stereo type is done), a C ABI.
 
 ## Where things are
 
-- `crates/inchi-key`, `inchi-data`, `inchi-mol`, `inchi-core`: the libraries; `inchi-core` has the `inchi-simple` binary (one result line per SDF record) and `inchi_time` (per-record timing).
+- `crates/inchi-key`, `inchi-data`, `inchi-mol`, `inchi-core`: the libraries; `inchi-core` has the `inchi-simple` binary (one result line per SDF record) and `inchi_time` (per-record timing, per stage with `--features timing`). The library entry points are `inchi_core::convert_molfile` and `convert_sdf`.
 - `scripts/`: differential tests against C. `ci_diff.sh` is what CI runs, `gate.sh` the full local gate (about 40 minutes), `build_std_oracle.sh` builds the reference `inchi-1` from the upstream tag.
 - `c-oracle/`: small C programs that dump the reader's and the atom array's results for comparison.
 - Tests: `cargo test`. Differential check: `scripts/build_std_oracle.sh`, `cargo build --release`, `scripts/ci_diff.sh`.
