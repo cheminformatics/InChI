@@ -82,15 +82,17 @@ The one wrong string is Substance 349589 of `Substance_249000001`: a charged hyd
 
 ## Speed
 
-Single thread, one pinned core, warm cache, 100,000-record samples, median of 3 runs, i9-14900KF under WSL2, measured 2026-12-27 with the final tree (entry 410). C: `inchi-1 -AuxNone -NoLabels`, gcc `-O3`. Rust: `cargo build --release` without LTO, default mode. The checked mode was not timed again (earlier: 6.3x to 9.1x the time of C).
+Single thread (`-j 1`), one pinned core (`taskset`), warm cache, median of 3 runs, i9-14900KF under WSL2, measured 2026-12-28 with `scripts/bench_speed.sh` (entry 417). The samples are 100,000 records each, every 34th (Compound), 35th (Substance) and 29th (ChEMBL) record of the whole 3.4, 3.5 and 2.9 million record sets, so they are not the files of the earlier measurements. C: `inchi-1 -AuxNone -NoLabels`, gcc `-O3`. Rust: `cargo build --release` (fat LTO, one codegen unit), default mode. The checked mode was not timed again (earlier: 6.3x to 9.1x the time of C).
 
-| Sample | C | Rust, default | Peak memory Rust |
-|---|---|---|---|
-| PubChem Compound | 32.1 s | 43.7 s (1.4x) | 30 MB |
-| PubChem Substance | 26.5 s | 36.9 s (1.4x) | 213 MB |
-| ChEMBL | 26.6 s | 45.2 s (1.7x) | 23 MB |
+| Sample | C | Rust, default | Before entry 417 | Peak memory Rust |
+|---|---|---|---|---|
+| PubChem Compound | 26.9 s | 32.1 s (1.19x) | 40.0 s (1.50x) | 74 MB |
+| PubChem Substance | 20.6 s | 24.9 s (1.21x) | 29.7 s (1.46x) | 217 MB |
+| ChEMBL | 26.4 s | 33.8 s (1.28x) | 39.0 s (1.49x) | 19 MB |
 
-Before entry 410 and 411 the same samples took 52.2 s, 41.2 s and 53.3 s (1.7x, 1.6x, 2.0x). The input is now read as a stream; the 213 MB of the Substance sample is one very large record, not the file. `-j N` divides the time across threads with identical output (about 2x at `-j 4` and 2.4x at `-j 8` on a loaded machine; not measured on an idle one).
+The 217 MB of the Substance sample is one very large record, not the file. Where the time goes (Compound, per 10,000 records, seconds, inclusive): `component` 1.0 (of which canonicalisation 0.5), `add_stereo` 0.8, `normalize` 0.7, `prepare` 0.4, `write` 0.1, and reading the SDF about 0.5.
+
+Threads, `-j N` on one file of 499,008 records (3.2 GB), wall time, the machine idle: 122 s at `-j 1`, 55 s at 2, 29.5 s at 4, 26.7 s at 8, 26.6 s at 16, 27.5 s at 32 (before entry 417: 140, 103, 75, 62, 55, 50 s). Beyond 4 threads the serial reader (one thread, 26 s for this file) is the limit; the records are read in order because C's reader recovers from errors by consuming lines, so the input cannot be cut into records without risk.
 
 ## Known gaps
 

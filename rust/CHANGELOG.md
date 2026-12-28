@@ -12,6 +12,7 @@ released as pre-releases of the form `rust-port-vX.Y.Z`; the dated log of every 
 - The stereo removal chain starts from the numbering with the lowest stereo table; no order-dependent structure is known any more (entry 406).
 - Equal `/b` layers of different components are written once; the "doubtful" bond guard fires only on dropped groups of four or more (entries 413, 414).
 - Isotopic layers: removed D+/T+ and isotopic 1H in the isotopic `/h`, order and merging of identical components with isotopes, isotopic stereo in several components, meso layers broken or kept by isotopes (entry 415). ext refusals 67 -> 12.
+- Speed: 1.19x to 1.28x the time of C on one core (was 1.46x to 1.50x): LTO, a reader that copies lines in chunks, and `-j N` reads the next batch while the others convert (4 threads: 29.5 s instead of 75 s for 500,000 records) (entry 417).
 - Whole-file test on 6.9 million PubChem records (`scripts/diff_big.py`): interleaved equivalent mobile-H groups are ordered like C, and a `/b` next to a carbene is refused (entry 416). 1 wrong string in 6.9 million records (an open tautomer case).
 - Fewer refusals: ChEMBL 37 now has 4 refused of 2,897,819 records (0 wrong).
 

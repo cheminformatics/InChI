@@ -5,8 +5,8 @@
 //! The input is read as a stream (`-`: standard input), never held in memory as a whole.
 //! `--check-order` converts renumbered copies too and refuses what depends on the atom order (about five times slower).
 //! `--stereo` is C's `-SAbs` (default), `-SNon`, `-SRel`, `-SRac`.
-//! `-j N` converts records on N threads (`-j 0`: one per core); the lines come out in the order of the records, the
-//! same as with one thread.
+//! `-j N` converts records on N threads (`-j 0`: one per core) while one more thread reads the next batch; the lines come
+//! out in the order of the records, the same as with one thread (`-j 1`, the default, uses one thread only).
 use inchi_core::{inchi_simple, inchi_simple_checked, with_stereo_type, StereoType};
 use inchi_mol::{read_inp_atoms, AtomOptions, Options, Record, SdfReader};
 use std::io::{Read, Write};
@@ -115,30 +115,64 @@ fn main() {
     let path = files.first().expect(
         "usage: inchi-simple [--check-order] [--stereo abs|none|rel|rac] [-j N] file.sdf | -",
     );
-    let input: Box<dyn Read> = if path == "-" {
-        Box::new(std::io::stdin().lock())
-    } else {
-        Box::new(std::fs::File::open(path).expect("open input"))
+    let path = path.clone();
+    let open = move || -> SdfReader<'static> {
+        let input: Box<dyn Read> = if path == "-" {
+            Box::new(std::io::stdin().lock())
+        } else {
+            Box::new(std::fs::File::open(&path).expect("open input"))
+        };
+        SdfReader::from_reader(input)
     };
-    let mut rdr = SdfReader::from_reader(input);
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    let mut batch: Vec<Record> = Vec::with_capacity(BATCH);
-    loop {
-        batch.clear();
+    // the next batch of records; `true` after the last one
+    let read_batch = |rdr: &mut SdfReader, batch: &mut Vec<Record>| -> bool {
         let mut last = false;
         while batch.len() < BATCH && !last {
             let rec = rdr.next_record(Options::default());
             last = rec.err == 11 || rdr.at_eof();
             batch.push(rec);
         }
-        for line in convert_batch(&batch, check_order, stereo, jobs) {
+        last
+    };
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut write = |batch: &[Record]| -> bool {
+        for line in convert_batch(batch, check_order, stereo, jobs) {
             if writeln!(out, "{line}").is_err() {
-                return; // closed pipe
+                return false; // closed pipe
             }
         }
-        if last {
-            break;
+        true
+    };
+    if jobs <= 1 {
+        // one thread: read, convert and write in turn
+        let mut rdr = open();
+        let mut batch: Vec<Record> = Vec::with_capacity(BATCH);
+        loop {
+            batch.clear();
+            let last = read_batch(&mut rdr, &mut batch);
+            if !write(&batch) || last {
+                break;
+            }
         }
+    } else {
+        // the reader (serial: the records are read in order) works on the next batch while the others convert this one
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Record>>(2);
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let mut rdr = open();
+                loop {
+                    let mut batch = Vec::with_capacity(BATCH);
+                    let last = read_batch(&mut rdr, &mut batch);
+                    if tx.send(batch).is_err() || last {
+                        break;
+                    }
+                }
+            });
+            for batch in rx {
+                if !write(&batch) {
+                    break; // dropping `rx` stops the reader
+                }
+            }
+        });
     }
-    let _ = out.flush();
 }

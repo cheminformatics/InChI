@@ -28,6 +28,8 @@ The oracle is `../build-std/bin/inchi-1`, built by `scripts/build_std_oracle.sh`
 - Full local gate, about 40 minutes, run it in the background: `bash scripts/gate.sh <dir with ext.sdf mcule.sdf pubfull.sdf ccdc.sdf alex.sdf>`.
   The output ends with `GATE-DONE`; pass means no `MISMATCH`, `err-mismatch`, `bad [1-9]` or `'BAD': [1-9]`
   (except the known ext 1690 family in `dsyn3`, PLANS.md entry 391).
+- Whole files (gzipped SDF) against C, streaming, with `--shuffle SEED`: `python3 -I scripts/diff_big.py ../build-std/bin/inchi-1 target/release/inchi-simple file.sdf.gz --jobs 24`.
+- Speed against C, one pinned core: `scripts/bench_speed.sh file.sdf [runs]`. Reader equivalence between two builds on corrupted files: `scripts/fuzz_reader.py`.
 - Stereo types against C's `-SNon/-SRel/-SRac`: `scripts/diff_stereo.sh`.
 - Use: `target/release/inchi-simple file.sdf` (`-` reads stdin; `-j N` threads, `-j 0` all cores; `--stereo none|rel|rac`;
   `--check-order` converts five times and refuses order-dependent results).
@@ -65,7 +67,7 @@ Never "fix" order dependence by renumbering the input canonically: it blinds `--
 ## Conventions
 
 - Refuse rather than guess; add the reason to `Unsupported` and to the reason counts in `STATUS.md`.
-- `PLANS.md` is the dated log (the port plan and entries 1 to 416); `STATUS.md` is the high-level state; do not put history in `STATUS.md`.
+- `PLANS.md` is the dated log (the port plan and entries 1 to 417); `STATUS.md` is the high-level state; do not put history in `STATUS.md`.
 - Cheminformatics strings (InChI, molfiles) must stay byte-exact.
 - Commit messages end with the `Co-Authored-By:` trailer and pull request descriptions with the "Generated with Claude Code"
   line the harness provides. This differs from chembience, which forbids AI attribution; here the README states upfront that

@@ -12,3 +12,9 @@ license = "MIT"
 needless_range_loop = "allow"
 too_many_arguments = "allow"
 type_complexity = "allow"
+
+[profile.release]
+# 8 to 9 percent less time than the defaults on 100,000-record samples of PubChem and ChEMBL, same output (PLANS.md entry 417);
+# `panic` stays "unwind": `inchi_simple` catches the panic of a state it does not know and refuses the record.
+lto = "fat"
+codegen-units = 1

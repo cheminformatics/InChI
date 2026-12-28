@@ -9,7 +9,7 @@ Rust 1.100.1 (`rust-toolchain.toml`), workspace of four crates. Branch `rust-por
 - [AGENTS.md](AGENTS.md): Guide for AI agents and contributors: commands, verification per change type, definition of done, guardrails, repository map
 - [README.md](README.md): Build, command line, library use, limits, testing against C
 - [STATUS.md](STATUS.md): Current state and test results
-- [PLANS.md](PLANS.md): Port plan and the dated log of every step (entries 1 to 416)
+- [PLANS.md](PLANS.md): Port plan and the dated log of every step (entries 1 to 417)
 - [CHANGELOG.md](CHANGELOG.md): Release history
 
 ## Crates

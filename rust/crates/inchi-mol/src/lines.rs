@@ -172,23 +172,70 @@ impl<'a> LineSource<'a> {
         self.eof_hit
     }
 
-    /// `fgets(buf, size, f)`: raw bytes read (no terminator), `None` if nothing was read.
-    fn raw_fgets(&mut self, size: usize) -> Option<Vec<u8>> {
-        let mut out = Vec::new();
-        while out.len() < size - 1 {
-            let Some(c) = self.next_byte() else {
+    /// The bytes ready to be consumed: the rest of the slice, or the rest of the stream buffer, which is refilled when
+    /// empty. Empty at the end of the input, which also sets `feof` (as `next_byte` does).
+    fn chunk(&mut self) -> &[u8] {
+        if let Bytes::Stream {
+            reader,
+            buf,
+            pos,
+            len,
+        } = &mut self.bytes
+        {
+            if *pos >= *len {
+                *pos = 0;
+                *len = loop {
+                    match reader.read(buf) {
+                        Ok(n) => break n,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break 0,
+                    }
+                };
+            }
+        }
+        if self.current().is_empty() {
+            self.eof_hit = true;
+        }
+        self.current()
+    }
+
+    /// The unconsumed bytes, without reading.
+    fn current(&self) -> &[u8] {
+        match &self.bytes {
+            Bytes::Slice { data, pos } => &data[*pos..],
+            Bytes::Stream { buf, pos, len, .. } => &buf[*pos..*len],
+        }
+    }
+
+    /// Mark `n` bytes of `chunk()` as consumed.
+    fn advance(&mut self, n: usize) {
+        match &mut self.bytes {
+            Bytes::Slice { pos, .. } | Bytes::Stream { pos, .. } => *pos += n,
+        }
+    }
+
+    /// `fgets(dst, dst.len() + 1, f)`: copies up to `dst.len()` bytes, ending with the first `\n`, into `dst` and
+    /// returns their number (0 if nothing was read). Same bytes and same `feof` as reading one byte at a time.
+    fn fgets_into(&mut self, dst: &mut [u8]) -> usize {
+        let mut n = 0;
+        while n < dst.len() {
+            let avail = self.chunk();
+            if avail.is_empty() {
                 break;
+            }
+            let want = (dst.len() - n).min(avail.len());
+            let (take, nl) = match avail[..want].iter().position(|&c| c == b'\n') {
+                Some(i) => (i + 1, true),
+                None => (want, false),
             };
-            out.push(c);
-            if c == b'\n' {
+            dst[n..n + take].copy_from_slice(&avail[..take]);
+            self.advance(take);
+            n += take;
+            if nl {
                 break;
             }
         }
-        if out.is_empty() {
-            None
-        } else {
-            Some(out)
-        }
+        n
     }
 
     /// `fgetc(f)`: `None` at end of input (and `feof` becomes true).
@@ -246,13 +293,17 @@ impl<'a> LineSource<'a> {
 
     /// `inchi_fgetsLf(line, INPLINELEN, stream)`.
     pub fn fgets_lf(&mut self) -> Option<Line> {
-        let first = self.raw_fgets(INPLINELEN)?;
         let mut line = Line::zeroed();
-        line.buf[..first.len()].copy_from_slice(&first);
-        if !cstr_has_newline(&first) {
+        let n = self.fgets_into(&mut line.buf[..INPLINELEN - 1]);
+        if n == 0 {
+            return None;
+        }
+        if !cstr_has_newline(&line.buf[..n]) {
             // bypass up to '\n' or up to end of file, whichever comes first
-            while let Some(t) = self.raw_fgets(64) {
-                if cstr_has_newline(&t) {
+            let mut t = [0u8; 63];
+            loop {
+                let k = self.fgets_into(&mut t);
+                if k == 0 || cstr_has_newline(&t[..k]) {
                     break;
                 }
             }
