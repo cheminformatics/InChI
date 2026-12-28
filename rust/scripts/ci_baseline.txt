@@ -1,10 +1,10 @@
-ext {'match': 2177, 'unsupported': 12, 'error': 1} of 2190
-ext-shuffled {'match': 2177, 'unsupported': 12, 'error': 1} of 2190
+ext {'match': 2174, 'unsupported': 15, 'error': 1} of 2190
+ext-shuffled {'match': 2174, 'unsupported': 15, 'error': 1} of 2190
 ccdc {'match': 438, 'error': 88, 'unsupported': 3} of 529
 alex {'match': 1978, 'error': 4377} of 6355
 mcule {'match': 20000} of 20000
-fast-ext {'match': 2177, 'unsupported': 12, 'error': 1} of 2190
-fast-ext-shuffled {'match': 2177, 'unsupported': 12, 'error': 1} of 2190
+fast-ext {'match': 2174, 'unsupported': 15, 'error': 1} of 2190
+fast-ext-shuffled {'match': 2174, 'unsupported': 15, 'error': 1} of 2190
 fast-ccdc {'match': 438, 'error': 88, 'unsupported': 3} of 529
 fast-alex {'match': 1978, 'error': 4377} of 6355
 fast-mcule {'match': 20000} of 20000

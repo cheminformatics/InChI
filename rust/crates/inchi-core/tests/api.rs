@@ -144,3 +144,20 @@ fn isotopic_layers_equal_the_c_strings() {
         assert_eq!(g, w);
     }
 }
+
+/// Found by the comparison with C on 6.9 million PubChem records (PLANS.md entry 416). Record 1: two equivalent mobile-H
+/// groups whose endpoint ranges interleave (Compound 319172 of the first file), C's order `(H2,10,11,14)(H2,9,12,13)`.
+/// Records 2 to 5: a double bond next to a carbene (a metal carbene `C=[V]`, a `[CH2-]` on a `[N+]`, `N[CH]`, a metal
+/// carbene with Cl); C writes no `/b` for them, the port does not know why and refuses.
+#[test]
+fn pubchem_interleaved_groups_and_carbene_neighbours() {
+    let sdf: &[u8] = include_bytes!("data/pubchem_3m.sdf");
+    let got: Vec<_> = convert_sdf(sdf, Mode::Default).collect();
+    assert_eq!(
+        got[0].as_ref().expect("converted").inchi,
+        "InChI=1S/C6H4Cl2N6/c7-5-11-1-2(4(10)14-5)12-6(8)13-3(1)9/h(H2,10,11,14)(H2,9,12,13)"
+    );
+    for r in &got[1..5] {
+        assert!(r.is_err(), "refused: {r:?}");
+    }
+}

@@ -362,11 +362,42 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         "write",
         write_inchi(built, protons, het_tot != (0, 0, 0), het_tot)
     )?;
+    if s.contains("/b") && carbene_beside_double_bond(atoms_in) {
+        return Err(Unsupported::Stereo);
+    }
     // only protons: there is no formula layer to separate from `/p`
     Ok(if nothing {
         s.replacen("//p", "/p", 1)
     } else {
         s
+    })
+}
+
+/// A non-metal atom with a double bond whose neighbour is a bare carbene carbon: `[CH2-]` on a positive atom (the drawn
+/// form of an azomethine ylide), `C=[V]` (a metal carbene) or `N[CH]` (an explicit valence of 2), the carbon of the first two having no
+/// other heavy neighbour. C writes no `/b` for such a double bond, in 17 of 6.9 million PubChem records (entry 416),
+/// where the port does; the rule of C is not known, so a `/b` for a structure with one of these is refused.
+fn carbene_beside_double_bond(atoms: &[InpAtom]) -> bool {
+    fn nb(a: &InpAtom) -> impl Iterator<Item = (usize, u8)> + '_ {
+        (0..a.valence.max(0) as usize).map(|k| (a.neighbor[k] as usize, a.bond_type[k]))
+    }
+    let metal = |i: usize| inchi_mol::is_el_a_metal(atoms[i].el_number);
+    atoms.iter().enumerate().any(|(yi, y)| {
+        !metal(yi)
+            && nb(y).any(|(_, t)| t == 2)
+            && nb(y).any(|(xi, _)| {
+                let x = &atoms[xi];
+                x.el_number == 6
+                    && ((nb(x)
+                        .filter(|&(n, _)| atoms[n].el_number != 1 && !metal(n))
+                        .count()
+                        == 1
+                        && ((x.charge < 0 && y.charge > 0)
+                            || (x.charge == 0
+                                && x.radical == 0
+                                && x.chem_bonds_valence + x.num_h < 4)))
+                        || nb(x).any(|(m, t)| t >= 2 && metal(m)))
+            })
     })
 }
 
@@ -918,7 +949,8 @@ fn lowest_labelling(
             })
             .collect();
         // C's order comes out of its refinement search; ascending endpoint lists reproduce it except for
-        // symmetry-equivalent groups with one inside the range of the other
+        // symmetry-equivalent groups whose ranges overlap (one inside the other, or interleaved: PubChem 319172 of
+        // Compound_000000001, C6H4Cl2N6, `(H2,10,11,14)(H2,9,12,13)`)
         groups.sort_unstable();
         let class_set = |ends: &[u16]| {
             let mut v: Vec<u32> = ends.iter().map(|&e| classes[e as usize - 1][0]).collect();
@@ -931,7 +963,7 @@ fn lowest_labelling(
                 if a.0 == b.0
                     && a.2 == b.2
                     && a.1.first() < b.1.first()
-                    && a.1.last() > b.1.last()
+                    && a.1.last() > b.1.first()
                     && class_set(&a.1) == class_set(&b.1)
                 {
                     nested.extend([i, j]);

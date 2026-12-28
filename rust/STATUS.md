@@ -49,24 +49,26 @@ Records that C itself rejects ("both reject") are listed separately. "Refused" i
 
 | Set | Records | Match | Refused | Both reject | Wrong |
 |---|---|---|---|---|---|
-| ext (`InChI_TestSet_ext`) | 2190 | 2177 | 12 | 1 | 0 |
-| ext, atoms shuffled (seed 1) | 2190 | 2177 | 12 | 1 | 0 |
+| ext (`InChI_TestSet_ext`) | 2190 | 2174 | 15 | 1 | 0 |
+| ext, atoms shuffled (seed 1) | 2190 | 2174 | 15 | 1 | 0 |
 | ccdc (organometallics) | 529 | 438 | 3 | 88 | 0 |
 | alex_clark | 6355 | 1978 | 0 | 4377 | 0 |
 | mcule_20000 | 20000 | 20000 | 0 | 0 | 0 |
 | pubfull (local, 62409 PubChem records) | 62409 | 62409 | 0 | 0 | 0 |
 
-Refusal reasons: ext `Isotopes` 6, `Stereo` 1, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3.
+Refusal reasons: ext `Isotopes` 6, `Stereo` 4, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3.
 
 ## Results: whole files, not in the repository
 
-PubChem `Compound_100000001_100500000`, PubChem `Substance_097000001_097500000`, ChEMBL 37; compared record by record with C in the default mode, and again with every record's atoms and bonds shuffled. Measured 2026-12-27 with the final tree.
+PubChem Compound (9 files of 500,000 CIDs each, from `Compound_000000001` to `Compound_150000001`), PubChem Substance (9 files, `Substance_000000001` to `Substance_309000001`) and ChEMBL 37; compared record by record with C in the default mode, and again with every record's atoms and bonds shuffled. PubChem measured 2026-12-28 with `scripts/diff_big.py` (entry 416), ChEMBL 2026-12-27 (entry 414).
 
-| File | Records | Match | Refused | Wrong | Shuffled: wrong |
-|---|---|---|---|---|---|
-| PubChem Compound | 464,595 | 464,595 | 0 | 0 | 0 |
-| PubChem Substance | 438,870 | 438,845 | 25 (`Isotopes`) | 0 | 0 |
-| ChEMBL 37 | 2,897,819 | 2,897,815 | 4 (`Isotopes`) | 0 | 0 |
+| File | Records | Match | Both reject | Refused | Wrong | Shuffled: wrong |
+|---|---|---|---|---|---|---|
+| PubChem Compound, 9 files | 3,393,550 | 3,393,430 | 0 | 120 (`Stereo` 96, `Isotopes` 21, `TooSymmetric` 3) | 0 | 0 |
+| PubChem Substance, 9 files | 3,510,033 | 3,326,460 | 183,509 | 63 (`OddBond` 58, `Isotopes` 5) | 1 | 1 |
+| ChEMBL 37 | 2,897,819 | 2,897,815 | 0 | 4 (`Isotopes`) | 0 | 0 |
+
+The one wrong string is Substance 349589 of `Substance_249000001`: a charged hydrazone-type input (`[N+](=C)[NH-]`) where C keeps `26H` fixed and the port builds a mobile group `(H-,26,29)` with an oxygen (open, entry 416). The `Stereo` refusals of Compound are a guard (see Known gaps). Records that cannot be shuffled (other `M` lines, V3000) are left out of the shuffled runs: 62,945 of Substance, none of Compound.
 
 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
@@ -93,6 +95,7 @@ Before entry 410 and 411 the same samples took 52.2 s, 41.2 s and 53.3 s (1.7x, 
 ## Known gaps
 
 - Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (6 in ext), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
+- A guard refuses `/b` next to a carbene (`[CH2-]` on `[N+]`, `C=[metal]`, `N[CH]`): C writes no `/b` there and its rule is not known (entry 416). It refuses 96 of 3.4 million Compound records, 79 of which C writes the same `/b` for as the port (17 were wrong).
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
 - Not started: FixedH and the other options of phase 4 (only the stereo type is done), a C ABI.
