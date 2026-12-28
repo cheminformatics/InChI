@@ -320,7 +320,7 @@ fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
 fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let mut built = Vec::new();
     let mut protons = 0;
-    let mut het_tot = (0u32, 0u32);
+    let mut het_tot = (0u32, 0u32, 0u32);
     let any_iso = atoms_in
         .iter()
         .any(|a| a.iso_atw_diff != 0 || a.num_iso_h != [0; 3]);
@@ -338,9 +338,10 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
             // C stops with "Cannot process aromatic bonds" (all 67 ccdc records it happens on)
             return Err(Unsupported::CError);
         }
-        if info.removed_iso != [0; 3] {
-            return iso_err(line!());
-        }
+        // removed isotopic protons (1H+, D+, T+) are counted in the isotopic `/h` with the mobile isotopic H
+        het_tot.0 += info.removed_iso[2] as u32;
+        het_tot.1 += info.removed_iso[1] as u32;
+        het_tot.2 += info.removed_iso[0] as u32;
         protons += info.removed_protons;
         // a lone proton is only counted, in `/p`
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {
@@ -348,9 +349,10 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         }
         let (mut c, _, labelling) = stage!("component", component(&atoms, &info))?;
         let het = het_iso_totals(&atoms);
-        if het != (0, 0) {
+        if het != (0, 0, 0) {
             het_tot.0 += het.0;
             het_tot.1 += het.1;
+            het_tot.2 += het.2;
         }
         stage!("add_stereo", add_stereo(&mut c, &atoms, &info, &labelling))?;
         built.push(c);
@@ -358,7 +360,7 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
     let nothing = built.is_empty();
     let s = stage!(
         "write",
-        write_inchi(built, protons, het_tot != (0, 0), het_tot)
+        write_inchi(built, protons, het_tot != (0, 0, 0), het_tot)
     )?;
     // only protons: there is no formula layer to separate from `/p`
     Ok(if nothing {
@@ -451,18 +453,38 @@ fn add_stereo(
         let (inv_main, inv_iso) = (first_plus(&stereo), first_plus(&it));
         let same = ib == bstereo && it == stereo && (stereo.is_empty() || inv_main == inv_iso);
         why!(
-            "WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?}",
+            "WHY iso layer im {im} meso {meso} same {same} si.inv {} s.other {:?} main {:?} iso {:?} inv {inv_main}/{inv_iso}",
             si.inverted_is_lower,
-            si.other
+            si.other,
+            stereo,
+            it
         );
         // meso layers: only the case where the isotopes change nothing (same tables, meso in both) is written
-        if (im || meso) && !(same && im == meso) {
+        // a meso main layer whose isotopes remove the symmetry gets its own `/m` and `/s1` after the isotopic layer
+        // (the isotopic table is the main one, up to the mirror that `finish_stereo` undid)
+        let flip = |t: &[(u16, i8)]| -> Vec<(u16, i8)> {
+            t.iter()
+                .map(|&(n, p)| (n, if p == 3 { 3 } else { 3 - p }))
+                .collect()
+        };
+        let meso_broken = meso
+            && !im
+            && ib == bstereo
+            && (it == stereo || (si.inverted_is_lower < 0 && flip(&it) == stereo));
+        // an isotopic layer that is meso itself (no `/m`, no `/s1`), where the main layer has no centres or is meso
+        let iso_meso = im && !same && (stereo.is_empty() || meso);
+        if (im || meso) && !(same && im == meso) && !meso_broken && !iso_meso {
             return iso_err(line!());
         }
-        if !same {
+        c.imeso = iso_meso;
+        if !same || meso_broken {
             c.ibstereo = ib;
             c.istereo = it;
-            c.iinv = inv_iso;
+            c.iinv = if meso_broken {
+                si.inverted_is_lower < 0
+            } else {
+                inv_iso
+            };
             c.ilayer = true;
         }
     } else if !c.iso.is_empty() && main_any && iso_any {
@@ -540,36 +562,43 @@ fn finish_stereo(
 /// The isotope code of an atom as C orders equivalent atoms by it: (shift of the atomic mass, isotopic H); an atom
 /// with D or T but no shift counts as shift 0, atoms without isotopes come last, an explicit label (even +0) sorts
 /// after a D/T-only atom (C's `iso_atw_diff` is 0 = unlabelled, shift + 1 for shift >= 0, shift otherwise).
-pub(crate) const NO_ISO: u16 = 511 * 16;
+pub(crate) const NO_ISO: u32 = 511 * 32768;
 
 /// Isotopic H on an atom C marks as a possible H exchange point (`MakeIsotopicHGroup`, flag `AT_FLAG_ISO_H_POINT`):
 /// C does not list it with the atom but in an extra `/h` part of the isotopic layer, as totals.
 fn het_iso(atoms: &[norm::Atom], v: usize) -> bool {
     let a = &atoms[v];
-    a.num_iso_h[1] + a.num_iso_h[2] > 0 && a.c_flags & 1 != 0
+    a.num_iso_h.iter().any(|&x| x > 0) && a.c_flags & 1 != 0
 }
 
-/// The totals of such H over a component: (T, D).
-pub(crate) fn het_iso_totals(atoms: &[norm::Atom]) -> (u32, u32) {
+/// The totals of such H over a component: (T, D, 1H).
+pub(crate) fn het_iso_totals(atoms: &[norm::Atom]) -> (u32, u32, u32) {
     (0..atoms.len())
         .filter(|&v| het_iso(atoms, v))
-        .fold((0, 0), |t, v| {
+        .fold((0, 0, 0), |t, v| {
             (
                 t.0 + atoms[v].num_iso_h[2] as u32,
                 t.1 + atoms[v].num_iso_h[1] as u32,
+                t.2 + atoms[v].num_iso_h[0] as u32,
             )
         })
 }
 
-fn iso_code(a: &norm::Atom, het: bool) -> u16 {
-    let (nt, nd) = if het {
-        (0, 0)
+/// C's sort key of an atom's isotopes: `n1H + 32 * (nD + 32 * (nT + 32 * atw_diff))` (here with the mass shift mapped
+/// to its place in C's order).
+fn iso_code(a: &norm::Atom, het: bool) -> u32 {
+    let (nt, nd, n1) = if het {
+        (0, 0, 0)
     } else {
-        (a.num_iso_h[2].max(0) as u16, a.num_iso_h[1].max(0) as u16)
+        (
+            a.num_iso_h[2].max(0) as u32,
+            a.num_iso_h[1].max(0) as u32,
+            a.num_iso_h[0].max(0) as u32,
+        )
     };
-    let hc: u16 = if nt + nd == 0 { 0 } else { nt * 4 + nd };
+    let hc: u32 = nt * 1024 + nd * 32 + n1;
     let d = a.iso_atw_diff as i32;
-    let se: u16 = if d == 0 {
+    let se: u32 = if d == 0 {
         if hc > 0 {
             256
         } else {
@@ -577,9 +606,9 @@ fn iso_code(a: &norm::Atom, het: bool) -> u16 {
         }
     } else {
         let shift = if d >= 1 { d - 1 } else { d };
-        (256 + shift + i32::from(shift >= 0)) as u16
+        (256 + shift + i32::from(shift >= 0)) as u32
     };
-    se * 16 + hc
+    se * 32768 + hc
 }
 
 fn labelling(
@@ -659,7 +688,7 @@ fn labelling_with(
         .iter()
         .map(|(g, _)| (g.mobile - g.negative, g.negative))
         .collect();
-    let iso: Vec<u16> = atoms
+    let iso: Vec<u32> = atoms
         .iter()
         .enumerate()
         .map(|(v, a)| {
@@ -697,13 +726,10 @@ fn component(
         ..
     } = lab;
     let total_h: i32 = atoms.iter().map(|a| a.num_h as i32).sum();
-    if atoms
-        .iter()
-        .any(|a| a.num_iso_h[0] != 0 || a.num_iso_h.iter().any(|&x| x < 0))
-    {
+    if atoms.iter().any(|a| a.num_iso_h.iter().any(|&x| x < 0)) {
         return iso_err(line!());
     }
-    let iso_list: Vec<(u16, Option<i32>, u8, u8)> = (0..m)
+    let iso_list: Vec<(u16, Option<i32>, u8, u8, u8)> = (0..m)
         .filter(|&r| iso_codes[r] != NO_ISO)
         .map(|r| {
             let a = &atoms[atom_at[r]];
@@ -724,6 +750,11 @@ fn component(
                     0
                 } else {
                     a.num_iso_h[1] as u8
+                },
+                if het_iso(atoms, atom_at[r]) {
+                    0
+                } else {
+                    a.num_iso_h[0] as u8
                 },
             )
         })
@@ -756,6 +787,7 @@ fn component(
         ibstereo: Vec::new(),
         istereo: Vec::new(),
         iinv: false,
+        imeso: false,
         ilayer: false,
         ported: true,
         formula: layers::hill_formula(&counts),
@@ -782,7 +814,7 @@ fn connection_table(adj: &[Vec<usize>], rank: &[u16], order: &[usize]) -> Vec<u1
     ct
 }
 
-type State = (u16, usize, (u16, u16), u16);
+type State = (u16, usize, (u16, u16), u32);
 
 #[derive(Clone)]
 struct Labelling {
@@ -798,7 +830,7 @@ struct Labelling {
     /// generators of the symmetries of the chosen numbering, as permutations of positions
     stabilizer: Vec<Vec<usize>>,
     /// the isotope code of the atom at each canonical position (see `iso_codes`)
-    iso: Vec<u16>,
+    iso: Vec<u32>,
 }
 
 /// Of the labellings equivalent to `bare`, the one with the lowest H layer and then the lowest mobile groups.
@@ -810,7 +842,7 @@ fn lowest_labelling(
     fixed: &[u16],
     member: &[usize],
     shape: &[(u16, u16)],
-    iso: &[u16],
+    iso: &[u32],
 ) -> Result<Labelling, Unsupported> {
     const LIMIT: usize = 20_000;
     let m = adj.len();
@@ -924,7 +956,7 @@ fn lowest_labelling(
         (
             state.iter().map(|s| s.0).collect::<Vec<u16>>(),
             groups,
-            state.iter().map(|s| s.3).collect::<Vec<u16>>(),
+            state.iter().map(|s| s.3).collect::<Vec<u32>>(),
         )
     };
     // every state reached, with the permutation that leads to it: states[i][r] = start[perm[i][r]]

@@ -167,14 +167,19 @@ fn renumber(atoms: &[InpAtom], seed: u64) -> Vec<InpAtom> {
         .collect()
 }
 
+fn isc_all_of(built: &[Component]) -> Vec<usize> {
+    (0..built.len()).filter(|&i| built[i].ilayer).collect()
+}
+
 /// The string of the components of one structure.
 fn write_inchi(
     mut built: Vec<Component>,
     p_total: i32,
     het_any: bool,
-    het_tot: (u32, u32),
+    het_tot: (u32, u32, u32),
 ) -> Result<String, Unsupported> {
     built.sort_by(compare_components);
+    guard_isotopic_order(&built)?;
 
     let mut s = String::from("InChI=1S/");
     // formula
@@ -283,49 +288,6 @@ fn write_inchi(
         s.push_str(&format!("/p{p_layer:+}"));
     }
     let iso_out: bool = built.iter().any(|c| !c.iso.is_empty());
-    if iso_out {
-        // identical components are ordered by their isotope lists: more entries first, then (atom, shift) pairs descending
-        let n = built.len();
-        let mut i = 0;
-        while i < n {
-            let mut j = i + 1;
-            while j < n && compare_components(&built[i], &built[j]) == std::cmp::Ordering::Equal {
-                j += 1;
-            }
-            if j - i > 1 {
-                if built[i..j]
-                    .iter()
-                    .any(|c| c.iso.iter().any(|e| e.2 > 0 || e.3 > 0))
-                {
-                    return Err(Unsupported::Isotopes);
-                }
-                built[i..j].sort_by(|a, b| {
-                    let ka: Vec<(u16, i32)> =
-                        a.iso.iter().map(|e| (e.0, e.1.unwrap_or(0))).collect();
-                    let kb: Vec<(u16, i32)> =
-                        b.iso.iter().map(|e| (e.0, e.1.unwrap_or(0))).collect();
-                    kb.len().cmp(&ka.len()).then_with(|| kb.cmp(&ka))
-                });
-            }
-            i = j;
-        }
-    }
-    // equal structures that differ in charge and in isotopes: C compares the isotopic layer before the charge (ccdc, alex
-    // probes), the order used here compares the charge first
-    if iso_out
-        && built.iter().enumerate().any(|(i, a)| {
-            built[i + 1..].iter().any(|b| {
-                a.ct == b.ct
-                    && a.nat == b.nat
-                    && a.h == b.h
-                    && a.tvec == b.tvec
-                    && a.charge != b.charge
-                    && a.iso != b.iso
-            })
-        })
-    {
-        return Err(Unsupported::Isotopes);
-    }
     if iso_out && built.iter().any(|c| c.meso && !c.ported) {
         return Err(Unsupported::Isotopes);
     }
@@ -334,7 +296,7 @@ fn write_inchi(
         let fmt_c = |c: &Component| -> String {
             c.iso
                 .iter()
-                .map(|&(n, d, nt, nd)| {
+                .map(|&(n, d, nt, nd, n1)| {
                     let mut e = n.to_string();
                     if let Some(d) = d {
                         e.push(if d < 0 { '-' } else { '+' });
@@ -352,6 +314,12 @@ fn write_inchi(
                             e.push_str(&nd.to_string());
                         }
                     }
+                    if n1 > 0 {
+                        e.push('H');
+                        if n1 > 1 {
+                            e.push_str(&n1.to_string());
+                        }
+                    }
                     e
                 })
                 .collect::<Vec<_>>()
@@ -363,7 +331,8 @@ fn write_inchi(
         while i < built.len() {
             let mut j = i + 1;
             while j < built.len() && !raw[i].is_empty() && raw[j] == raw[i] {
-                if built[j].ct != built[i].ct {
+                // equal isotopic layers are written once whatever the structures are (as the `/h` and `/b` layers)
+                if !built[j].ported || !built[i].ported {
                     return Err(Unsupported::Isotopes);
                 }
                 j += 1;
@@ -393,21 +362,158 @@ fn write_inchi(
                 iso_sfx.push_str(&het_tot.1.to_string());
             }
         }
+        if het_tot.2 > 0 {
+            iso_sfx.push('H');
+            if het_tot.2 > 1 {
+                iso_sfx.push_str(&het_tot.2.to_string());
+            }
+        }
     }
     // tetrahedral stereo (single stereo component only)
     let sc: Vec<usize> = (0..built.len())
         .filter(|&i| !built[i].stereo.is_empty() || !built[i].bstereo.is_empty())
         .collect();
-    if built.iter().filter(|c| c.ilayer).count() > 1
-        || (built.len() > 1 && !sc.is_empty() && built.iter().any(|c| c.ilayer))
-    {
-        return Err(Unsupported::Isotopes); // several stereo components with an isotopic layer: not ported
-    }
     let twin = sc.len() == 1
         && built.len() > 1
         && (0..built.len()).any(|j| {
             j != sc[0] && built[j].ct == built[sc[0]].ct && built[j].nat == built[sc[0]].nat
         });
+    // the isotopic stereo layer follows `/i` (and `/h`); each part only where it differs from the main layer
+    let isc = isc_all_of(&built);
+    if !isc.is_empty() {
+        let n = built.len();
+        // components equal in every layer written so far must be equal in the isotopic stereo as well: C orders them
+        // by it, which is not ported
+        let ikey = |c: &Component| (c.ilayer, c.ibstereo.clone(), c.istereo.clone(), c.iinv);
+        for a in 0..n {
+            for b in a + 1..n {
+                if compare_components(&built[a], &built[b]) == std::cmp::Ordering::Equal
+                    && ikey(&built[a]) != ikey(&built[b])
+                {
+                    return Err(Unsupported::Isotopes);
+                }
+            }
+        }
+        let main_inv_of =
+            |c: &Component| c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
+        let main_t = built.iter().any(|c| !c.stereo.is_empty() && !c.meso);
+        for (j, c) in built.iter().enumerate() {
+            why!(
+                "WHY comp {j} ilayer {} iinv {} meso {} imeso {} stereo {:?} istereo {:?}",
+                c.ilayer,
+                c.iinv,
+                c.meso,
+                c.imeso,
+                c.stereo,
+                c.istereo
+            );
+        }
+        let sym = |p: i8| match p {
+            1 => '-',
+            2 => '+',
+            _ => '?',
+        };
+        let printed = |t: &[(u16, i8)], inv: bool| -> Vec<(u16, i8)> {
+            t.iter()
+                .map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p }))
+                .collect()
+        };
+        // consecutive equal non-empty parts are written once with a repeat count
+        let merge = |parts: &[String]| -> String {
+            let mut out: Vec<String> = Vec::new();
+            let mut j = 0;
+            while j < parts.len() {
+                let mut k = j + 1;
+                while k < parts.len() && !parts[j].is_empty() && parts[k] == parts[j] {
+                    k += 1;
+                }
+                out.push(if k - j > 1 {
+                    format!("{}*{}", k - j, parts[j])
+                } else {
+                    parts[j].clone()
+                });
+                j = k;
+            }
+            out.join(";")
+        };
+        let mut bt: Vec<String> = vec![String::new(); n];
+        let mut tt: Vec<String> = vec![String::new(); n];
+        let mut any_m = false;
+        for &i in &isc {
+            let c = &built[i];
+            if !c.ibstereo.is_empty() && c.ibstereo != c.bstereo {
+                bt[i] = c
+                    .ibstereo
+                    .iter()
+                    .map(|&(h, l, p)| format!("{h}-{l}{}", sym(p)))
+                    .collect::<Vec<_>>()
+                    .join(",");
+            }
+            if !c.istereo.is_empty() {
+                let inverted = c.iinv;
+                if (c.meso && !c.imeso)
+                    || printed(&c.istereo, inverted) == printed(&c.stereo, main_inv_of(c))
+                {
+                    // the table is the main one: C writes a marker, not ported when several components have a layer
+                    if isc.len() > 1 && !c.meso && inverted != main_inv_of(c) {
+                        return Err(Unsupported::Isotopes);
+                    }
+                } else {
+                    tt[i] = c
+                        .istereo
+                        .iter()
+                        .map(|&(n, p)| {
+                            let p = if inverted && p != 3 { 3 - p } else { p };
+                            format!("{n}{}", sym(p))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",");
+                }
+                // `/m` is repeated only where the mirror state differs from the main layer's
+                if !c.imeso && (!main_t || inverted != main_inv_of(c)) {
+                    any_m = true;
+                }
+            } else if !c.stereo.is_empty() {
+                return Err(Unsupported::Isotopes);
+            }
+        }
+        // a component with isotopes whose isotopic stereo equals the main one gets a marker (`m`) in this list when another
+        // component has a table: not ported
+        if tt.iter().any(|x| !x.is_empty())
+            && built
+                .iter()
+                .any(|c| !c.ilayer && !c.iso.is_empty() && !c.stereo.is_empty())
+        {
+            return Err(Unsupported::Isotopes);
+        }
+        if bt.iter().any(|x| !x.is_empty()) {
+            iso_sfx.push_str("/b");
+            iso_sfx.push_str(&merge(&bt));
+        }
+        if tt.iter().any(|x| !x.is_empty()) {
+            iso_sfx.push_str("/t");
+            iso_sfx.push_str(&merge(&tt));
+        }
+        if any_m {
+            let ms: String = (0..n)
+                .map(|j| {
+                    match (
+                        built[j].ilayer && !built[j].istereo.is_empty(),
+                        built[j].iinv,
+                    ) {
+                        (true, true) => '1',
+                        (true, false) => '0',
+                        _ => '.',
+                    }
+                })
+                .collect();
+            iso_sfx.push_str("/m");
+            iso_sfx.push_str(&ms);
+            if !main_t {
+                iso_sfx.push_str("/s1");
+            }
+        }
+    }
     if sc.len() > 1 || twin {
         let nb = built.len();
         let inv_of = |i: usize| {
@@ -533,101 +639,6 @@ fn write_inchi(
     {
         return Err(Unsupported::Stereo);
     }
-    // the isotopic stereo layer follows `/i` (and `/h`); each part only where it differs from the main layer
-    let isc: Vec<usize> = (0..built.len()).filter(|&i| built[i].ilayer).collect();
-    if !isc.is_empty() {
-        if isc.len() > 1
-            || (!sc.is_empty() && built.len() > 1)
-            || (0..built.len()).any(|j| {
-                j != isc[0] && built[j].ct == built[isc[0]].ct && built[j].nat == built[isc[0]].nat
-            })
-        {
-            return Err(Unsupported::Isotopes);
-        }
-        let i = isc[0];
-        let at = |v: &str| -> String {
-            (0..built.len())
-                .map(|j| if j == i { v.to_string() } else { String::new() })
-                .collect::<Vec<_>>()
-                .join(";")
-        };
-        let c = &built[i];
-        if !c.ibstereo.is_empty() && c.ibstereo != c.bstereo {
-            let txt: Vec<String> = c
-                .ibstereo
-                .iter()
-                .map(|&(h, l, p)| {
-                    format!(
-                        "{h}-{l}{}",
-                        match p {
-                            1 => '-',
-                            2 => '+',
-                            _ => '?',
-                        }
-                    )
-                })
-                .collect();
-            iso_sfx.push_str("/b");
-            iso_sfx.push_str(&at(&txt.join(",")));
-        }
-        if !c.istereo.is_empty() {
-            let inverted = c.iinv;
-            let printed = |t: &[(u16, i8)], inv: bool| -> Vec<(u16, i8)> {
-                t.iter()
-                    .map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p }))
-                    .collect()
-            };
-            if printed(&c.istereo, inverted)
-                != printed(
-                    &c.stereo,
-                    c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2),
-                )
-            {
-                let txt: Vec<String> = c
-                    .istereo
-                    .iter()
-                    .map(|&(n, p)| {
-                        let p = if inverted && p != 3 { 3 - p } else { p };
-                        format!(
-                            "{n}{}",
-                            match p {
-                                1 => '-',
-                                2 => '+',
-                                _ => '?',
-                            }
-                        )
-                    })
-                    .collect();
-                iso_sfx.push_str("/t");
-                iso_sfx.push_str(&at(&txt.join(",")));
-            }
-            let main_t = !c.stereo.is_empty();
-            let main_inv = c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
-            // `/m` is repeated only where the mirror state differs from the main layer's
-            if !main_t || inverted != main_inv {
-                let ms: Vec<&str> = (0..built.len())
-                    .map(|j| {
-                        if j == i {
-                            if inverted {
-                                "1"
-                            } else {
-                                "0"
-                            }
-                        } else {
-                            ""
-                        }
-                    })
-                    .collect();
-                iso_sfx.push_str("/m");
-                iso_sfx.push_str(&ms.join("."));
-            }
-            if !main_t {
-                iso_sfx.push_str("/s1");
-            }
-        } else if !c.stereo.is_empty() {
-            return Err(Unsupported::Isotopes);
-        }
-    }
     if let Some(&i) = sc.first() {
         let st = &built[i].stereo;
         if !built[i].bstereo.is_empty() {
@@ -729,7 +740,7 @@ fn taut_string(tv: &[u16]) -> String {
 }
 
 struct Component {
-    iso: Vec<(u16, Option<i32>, u8, u8)>,
+    iso: Vec<(u16, Option<i32>, u8, u8, u8)>,
     bstereo: Vec<(u16, u16, i8)>,
     meso: bool,
     stereo: Vec<(u16, i8)>,
@@ -739,6 +750,8 @@ struct Component {
     /// whether the isotopic layer is the mirror image of the main one (its `/m`) and whether `/m` is written for it
     iinv: bool,
     ilayer: bool,
+    /// the isotopic stereo layer is meso itself: no `/m`, no `/s1`
+    imeso: bool,
     /// built by the ported normaliser path (its bond-stereo list is complete)
     ported: bool,
     formula: String,
@@ -788,6 +801,50 @@ fn inverted_first(
     inv: &dyn Fn(&Component) -> bool,
 ) -> std::cmp::Ordering {
     inv(b).cmp(&inv(a))
+}
+
+/// Cases of entry 415 that differ from C's string in the fuzzer runs (`dsyn`, `dsyn2` on ext) and so are refused:
+/// (1) components with different isotopes where an isotopic layer is meso itself or a meso main layer is broken by the isotopes
+/// (C's `/m` and `/s1` of the isotopic layer differ), or an isotopic stereo layer in some components and none in others
+/// that have stereo (C writes an `m` for them); (2) components equal through the main layer that differ both
+/// in the isotopes and in the inversion (`/m`): C's order of them is not the one of `compare_components`.
+fn guard_isotopic_order(built: &[Component]) -> Result<(), Unsupported> {
+    let iso_differs = built.iter().any(|c| c.iso != built[0].iso);
+    let mixed_layers =
+        built.iter().any(|c| c.ilayer) && built.iter().any(|c| !c.ilayer && !c.stereo.is_empty());
+    if iso_differs && (mixed_layers || built.iter().any(|c| c.imeso || (c.meso && c.ilayer))) {
+        return Err(Unsupported::Isotopes);
+    }
+    let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
+    let printed = |c: &Component| -> Vec<(u16, i8)> {
+        let inv = inverted(c);
+        c.stereo
+            .iter()
+            .map(|&(n, p)| (n, if inv && p != 3 { 3 - p } else { p }))
+            .collect()
+    };
+    let same_main = |a: &Component, b: &Component| {
+        a.formula == b.formula
+            && a.ct == b.ct
+            && a.h_total == b.h_total
+            && a.h == b.h
+            && a.tvec == b.tvec
+            && a.bstereo == b.bstereo
+            && printed(a) == printed(b)
+    };
+    let mut i = 0;
+    while i < built.len() {
+        let mut j = i + 1;
+        while j < built.len() && same_main(&built[i], &built[j]) {
+            j += 1;
+        }
+        let g = &built[i..j];
+        if g.iter().any(|c| inverted(c) != inverted(&g[0])) && g.iter().any(|c| c.iso != g[0].iso) {
+            return Err(Unsupported::Isotopes);
+        }
+        i = j;
+    }
+    Ok(())
 }
 
 fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
@@ -852,6 +909,35 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
         )
     };
     let o = printed(b).cmp(&printed(a));
+    if o != Equal {
+        return o;
+    }
+    // then the isotopic layer, before the charge (CompINChI2): more isotopic atoms first, then all (atom, shift) pairs,
+    // then the (T, D, 1H) counts of all atoms, each descending
+    let o = b.iso.len().cmp(&a.iso.len());
+    if o != Equal {
+        return o;
+    }
+    // C's `iso_atw_diff`: 0 unlabelled (also D/T only), shift + 1 for a shift >= 0, the shift otherwise, so an
+    // explicit `+0` goes before an atom with only D or T
+    let pairs = |c: &Component| -> Vec<(u16, i32)> {
+        c.iso
+            .iter()
+            .map(|e| (e.0, e.1.map_or(0, |d| d + i32::from(d >= 0))))
+            .collect()
+    };
+    let o = pairs(b).cmp(&pairs(a));
+    if o != Equal {
+        return o;
+    }
+    let counts =
+        |c: &Component| -> Vec<(u8, u8, u8)> { c.iso.iter().map(|e| (e.2, e.3, e.4)).collect() };
+    let o = counts(b).cmp(&counts(a));
+    if o != Equal {
+        return o;
+    }
+    // meso components that the isotopes break: the mirrored one first (`/m1` before `/m0`)
+    let o = (b.meso && b.ilayer && b.iinv).cmp(&(a.meso && a.ilayer && a.iinv));
     if o != Equal {
         return o;
     }

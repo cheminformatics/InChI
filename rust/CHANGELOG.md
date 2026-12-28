@@ -11,6 +11,7 @@ released as pre-releases of the form `rust-port-vX.Y.Z`; the dated log of every 
 ### Changed
 - The stereo removal chain starts from the numbering with the lowest stereo table; no order-dependent structure is known any more (entry 406).
 - Equal `/b` layers of different components are written once; the "doubtful" bond guard fires only on dropped groups of four or more (entries 413, 414).
+- Isotopic layers: removed D+/T+ and isotopic 1H in the isotopic `/h`, order and merging of identical components with isotopes, isotopic stereo in several components, meso layers broken or kept by isotopes (entry 415). ext refusals 67 -> 12.
 - Fewer refusals: ChEMBL 37 now has 4 refused of 2,897,819 records (0 wrong).
 
 ## [0.1.0] - 2026-12-23

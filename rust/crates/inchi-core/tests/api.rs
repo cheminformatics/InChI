@@ -128,3 +128,19 @@ fn two_dropped_equivalent_bonds_with_a_bond_left_are_converted() {
     assert!(c.inchi.starts_with("InChI=1S/C30H33N3OS/"));
     assert!(c.inchi.ends_with("/b32-28-"));
 }
+
+/// Isotopic layers (PLANS.md entry 415): removed D+/T+ in the isotopic `/h`, isotopic 1H, the order and merging of
+/// identical components with isotopes, isotopic stereo in several components, a meso layer broken or kept by the
+/// isotopes. `iso_layers.inchi` holds C's string for each record of `iso_layers.sdf`, one per line.
+#[test]
+fn isotopic_layers_equal_the_c_strings() {
+    let sdf: &[u8] = include_bytes!("data/iso_layers.sdf");
+    let want: Vec<&str> = include_str!("data/iso_layers.inchi").lines().collect();
+    let got: Vec<String> = convert_sdf(sdf, Mode::Default)
+        .map(|r| r.expect("converted").inchi)
+        .collect();
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(g, w);
+    }
+}

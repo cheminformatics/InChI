@@ -49,14 +49,14 @@ Records that C itself rejects ("both reject") are listed separately. "Refused" i
 
 | Set | Records | Match | Refused | Both reject | Wrong |
 |---|---|---|---|---|---|
-| ext (`InChI_TestSet_ext`) | 2190 | 2121 | 68 | 1 | 0 |
-| ext, atoms shuffled (seed 1) | 2190 | 2121 | 68 | 1 | 0 |
+| ext (`InChI_TestSet_ext`) | 2190 | 2177 | 12 | 1 | 0 |
+| ext, atoms shuffled (seed 1) | 2190 | 2177 | 12 | 1 | 0 |
 | ccdc (organometallics) | 529 | 438 | 3 | 88 | 0 |
-| alex_clark | 6355 | 1976 | 2 | 4377 | 0 |
+| alex_clark | 6355 | 1978 | 0 | 4377 | 0 |
 | mcule_20000 | 20000 | 20000 | 0 | 0 | 0 |
 | pubfull (local, 62409 PubChem records) | 62409 | 62409 | 0 | 0 | 0 |
 
-Refusal reasons: ext `Isotopes` 61, `Stereo` 1, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3. alex `Isotopes` 2.
+Refusal reasons: ext `Isotopes` 6, `Stereo` 1, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3.
 
 ## Results: whole files, not in the repository
 
@@ -92,7 +92,7 @@ Before entry 410 and 411 the same samples took 52.2 s, 41.2 s and 53.3 s (1.7x, 
 
 ## Known gaps
 
-- Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (several stereo components with an isotopic layer, identical components with isotopic H), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
+- Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (6 in ext), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
 - Not started: FixedH and the other options of phase 4 (only the stereo type is done), a C ABI.
