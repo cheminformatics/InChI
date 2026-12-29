@@ -37,9 +37,9 @@ for i in idx:
 def one(t):
     k,(i,m)=t
     f=f'{S}/{k}.mol'; open(f,'w').write(m)
-    subprocess.run([C,f,f+'.o','-AuxNone','-NoLabels'],capture_output=True)
+    subprocess.run([C,f,f+'.o','-AuxNone','-NoLabels']+(['-FixedH'] if os.environ.get('FIXEDH') else []),capture_output=True)
     c=next((l.strip() for l in open(f+'.o',errors='replace') if l.startswith('InChI=')),None) if os.path.exists(f+'.o') else None
-    r=subprocess.run([R,f],capture_output=True,text=True).stdout.strip().split('\n')[0]
+    r=subprocess.run([R]+(['--fixed-h'] if os.environ.get('FIXEDH') else [])+[f],capture_output=True,text=True).stdout.strip().split('\n')[0]
     return i,c,r
 with ThreadPoolExecutor(8) as e: res=list(e.map(one,enumerate(out)))
 ok=sum(1 for i,c,r in res if c==r); bad=[(i,c,r) for i,c,r in res if r.startswith('InChI') and c!=r]

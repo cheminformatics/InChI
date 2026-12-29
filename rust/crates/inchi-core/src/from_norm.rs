@@ -131,7 +131,11 @@ fn canonical_stereo_with(
         let l: &Labelling = match reuse {
             Some(l) => l,
             None => {
-                own = stage!("stereo.labelling", labelling_with(atoms, info, with_iso))?.0;
+                own = stage!(
+                    "stereo.labelling",
+                    labelling_with(atoms, info, with_iso, None)
+                )?
+                .0;
                 &own
             }
         };
@@ -322,9 +326,10 @@ fn once(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported> {
     std::panic::catch_unwind(|| normalised(atoms_in, fixed_h)).unwrap_or(Err(Unsupported::Tautomer))
 }
 
-/// `fixed_h`: for `-FixedH` (PLANS.md entry 419). C then writes a second, non-tautomeric block (`/f`) for a structure
-/// with a mobile-H group (even one without a mobile H), a removed proton or isotopic H on a heteroatom; that block is not
-/// ported yet, so such a structure is refused (`Unsupported::FixedH`). Any other string only has `1` for `1S`.
+/// `fixed_h`: for `-FixedH` (PLANS.md entries 419, 420). C then writes a second, non-tautomeric block (`/f`) for a
+/// structure with a mobile-H group (even one without a mobile H), a removed proton or isotopic H on a heteroatom. The
+/// block is written for one component with mobile-H groups (second numbering, `labelling_with` with `fixed_pass`);
+/// the other cases are refused (`Unsupported::FixedH`). Any other string only has `1` for `1S`.
 fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported> {
     let mut fixed_block = false;
     let mut built = Vec::new();
@@ -336,6 +341,7 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
     let parts = stage!("prepare", norm::prep::prepare(atoms_in));
     for mut atoms in parts {
         let h0: Vec<i8> = atoms.iter().map(|a| a.num_h).collect();
+        let atoms_before = if fixed_h { Some(atoms.clone()) } else { None };
         let info = stage!("normalize", norm::normalize(&mut atoms, any_iso));
         // an atom that lost or gained a proton keeps no folded explicit H for the stereo (C's list has none for it)
         for (a, &h) in atoms.iter_mut().zip(&h0) {
@@ -353,23 +359,94 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
         het_tot.2 += info.removed_iso[0] as u32;
         protons += info.removed_protons;
         // a proton moved (`flags`), even if as many were added as removed, or a group without mobile H
-        fixed_block |= !info.groups.is_empty()
+        let block_here = !info.groups.is_empty()
             || info.flags != 0
             || info.removed_protons != 0
             || info.removed_iso != [0; 3];
+        // the case that is ported: mobile-H groups only (no proton moved or removed, no isotopes)
+        let plain_groups = fixed_h
+            && !info.groups.is_empty()
+            && info.flags == 0
+            && info.removed_protons == 0
+            && info.removed_iso == [0; 3]
+            && !any_iso;
         // a lone proton is only counted, in `/p`
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {
+            fixed_block |= block_here;
             continue;
         }
         let (mut c, _, labelling) = stage!("component", component(&atoms, &info))?;
         let het = het_iso_totals(&atoms);
-        fixed_block |= het != (0, 0, 0);
+        let mut refuse_here = block_here || het != (0, 0, 0);
         if het != (0, 0, 0) {
             het_tot.0 += het.0;
             het_tot.1 += het.1;
             het_tot.2 += het.2;
         }
         stage!("add_stereo", add_stereo(&mut c, &atoms, &info, &labelling))?;
+        if plain_groups && het == (0, 0, 0) {
+            let all_written = c
+                .tvec
+                .first()
+                .is_some_and(|&n| n as usize == info.groups.len());
+            if let (true, Some(mut af)) = (all_written, atoms_before) {
+                let infof = norm::normalize_fixed(&mut af);
+                if infof.aromatic_error {
+                    return Err(Unsupported::CError);
+                }
+                // the endpoints of the groups C writes
+                let ep: Vec<bool> = atoms
+                    .iter()
+                    .map(|a| {
+                        info.groups
+                            .iter()
+                            .any(|g| g.id == a.endpoint && g.mobile > g.negative)
+                    })
+                    .collect();
+                let nogroups = norm::NormInfo::default();
+                let (labf, cadjf) = labelling_with(&af, &nogroups, false, Some((&ep, &h0)))?;
+                let (mut cf, _, labf) = component_with(&af, &nogroups, labf, cadjf)?;
+                stage!("add_stereo", add_stereo(&mut cf, &af, &nogroups, &labf))?;
+                let any_stereo = |x: &Component| {
+                    !x.bstereo.is_empty()
+                        || !x.stereo.is_empty()
+                        || x.meso
+                        || !x.ibstereo.is_empty()
+                        || !x.istereo.is_empty()
+                };
+                // the stereo layers of the fixed-H structure are written only where they differ from the main ones:
+                // ported for the case that they do not
+                // (a different list of stereo bonds with the same centres is written too)
+                let same_t = c.stereo == cf.stereo && c.meso == cf.meso;
+                let same = same_t && c.bstereo == cf.bstereo;
+                let b_only = same_t && !cf.bstereo.is_empty() && cf.ibstereo.is_empty();
+                if let (Some(fixed), true) = (labf.fixed_h, same || b_only) {
+                    c.fixed = Some(fixed);
+                    if !same {
+                        c.fixed_b = Some(cf.bstereo.clone());
+                    }
+                    refuse_here = false;
+                } else {
+                    why!(
+                        "FIXEDWHY stereo main {} fixed {}",
+                        any_stereo(&c),
+                        any_stereo(&cf)
+                    );
+                }
+            } else {
+                why!("FIXEDWHY all_written {all_written}");
+            }
+        } else if fixed_h && block_here {
+            why!(
+                "FIXEDWHY other: groups {} flags {} protons {} iso {} het {:?}",
+                info.groups.len(),
+                info.flags,
+                info.removed_protons,
+                any_iso,
+                het
+            );
+        }
+        fixed_block |= refuse_here;
         built.push(c);
     }
     if fixed_h && fixed_block {
@@ -629,17 +706,11 @@ fn iso_code(a: &norm::Atom, het: bool) -> u32 {
     se * 32768 + hc
 }
 
-fn labelling(
-    atoms: &[norm::Atom],
-    info: &norm::NormInfo,
-) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
-    labelling_with(atoms, info, true)
-}
-
 fn labelling_with(
     atoms: &[norm::Atom],
     info: &norm::NormInfo,
     with_iso: bool,
+    fixed_pass: Option<(&[bool], &[i8])>,
 ) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
     let m = atoms.len();
     let cadj: Vec<Vec<usize>> = atoms
@@ -660,24 +731,33 @@ fn labelling_with(
             ]
         })
         .collect();
-    let groups: Vec<(&norm::TGroup, Vec<usize>)> = info
-        .groups
-        .iter()
-        .map(|g| {
-            (
-                g,
-                (0..m)
-                    .filter(|&i| atoms[i].endpoint == g.id)
-                    .collect::<Vec<_>>(),
-            )
-        })
-        // C writes no group that holds only negative charges
-        .filter(|(g, eps)| !eps.is_empty() && g.mobile > g.negative)
-        .collect();
-    let endpoint: Vec<bool> = atoms
-        .iter()
-        .map(|a| groups.iter().any(|(g, _)| g.id == a.endpoint))
-        .collect();
+    // `-FixedH`, second numbering: the non-tautomeric structure (no groups), its H not on the endpoints of the mobile
+    // groups of the first pass as the first layer and those on the endpoints as the second (C: `CanonGraph07`)
+    let no_groups = [];
+    let groups: Vec<(&norm::TGroup, Vec<usize>)> = (if fixed_pass.is_some() {
+        &no_groups[..]
+    } else {
+        &info.groups[..]
+    })
+    .iter()
+    .map(|g| {
+        (
+            g,
+            (0..m)
+                .filter(|&i| atoms[i].endpoint == g.id)
+                .collect::<Vec<_>>(),
+        )
+    })
+    // C writes no group that holds only negative charges
+    .filter(|(g, eps)| !eps.is_empty() && g.mobile > g.negative)
+    .collect();
+    let endpoint: Vec<bool> = match fixed_pass {
+        Some((ep, _)) => ep.to_vec(),
+        None => atoms
+            .iter()
+            .map(|a| groups.iter().any(|(g, _)| g.id == a.endpoint))
+            .collect(),
+    };
     // the labelling of the bare skeleton; H and mobile groups then choose among its equivalents
     let bare = stage!(
         "canonicalize",
@@ -710,28 +790,58 @@ fn labelling_with(
         .iter()
         .enumerate()
         .map(|(v, a)| {
-            if with_iso {
+            if let Some((ep, h0)) = fixed_pass {
+                // the fixed H of the endpoints take the place of the isotopes (not ported together)
+                if ep[v] && h0[v] > 0 {
+                    (canon::BASE_H_NUMBER + h0[v] as u16) as u32
+                } else {
+                    canon::EMPTY_H_NUMBER as u32
+                }
+            } else if with_iso {
                 iso_code(a, het_iso(atoms, v))
             } else {
                 NO_ISO
             }
         })
         .collect();
-    Ok((
-        stage!(
-            "lowest_labelling",
-            lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)
-        )?,
-        cadj,
-    ))
+    let mut lab = stage!(
+        "lowest_labelling",
+        lowest_labelling(&cadj, &inv, &bare, &fixed, &member, &shape, &iso)
+    )?;
+    if fixed_pass.is_some() {
+        lab.fixed_h = Some(
+            lab.iso
+                .iter()
+                .map(|&c| {
+                    if c == canon::EMPTY_H_NUMBER as u32 {
+                        0
+                    } else {
+                        c as i32 - canon::BASE_H_NUMBER as i32
+                    }
+                })
+                .collect(),
+        );
+        lab.iso = vec![NO_ISO; m];
+    }
+    Ok((lab, cadj))
 }
 
 fn component(
     atoms: &[norm::Atom],
     info: &norm::NormInfo,
 ) -> Result<(Component, Vec<u16>, Labelling), Unsupported> {
+    let (lab, cadj) = labelling_with(atoms, info, true, None)?;
+    component_with(atoms, info, lab, cadj)
+}
+
+/// The component the labelling `lab` of these atoms makes.
+fn component_with(
+    atoms: &[norm::Atom],
+    info: &norm::NormInfo,
+    lab: Labelling,
+    cadj: Vec<Vec<usize>>,
+) -> Result<(Component, Vec<u16>, Labelling), Unsupported> {
     let m = atoms.len();
-    let (lab, cadj) = labelling(atoms, info)?;
     let kept = lab.clone();
     let Labelling {
         rank,
@@ -798,6 +908,8 @@ fn component(
         *counts.entry("H".into()).or_default() += total_h as u32;
     }
     let built = Component {
+        fixed: None,
+        fixed_b: None,
         iso: iso_list,
         bstereo: Vec::new(),
         meso: false,
@@ -849,6 +961,9 @@ struct Labelling {
     stabilizer: Vec<Vec<usize>>,
     /// the isotope code of the atom at each canonical position (see `iso_codes`)
     iso: Vec<u32>,
+    /// `-FixedH`: the H of the non-tautomeric structure on the endpoints of mobile groups, in the order of C's second
+    /// numbering
+    fixed_h: Option<Vec<i32>>,
 }
 
 /// Of the labellings equivalent to `bare`, the one with the lowest H layer and then the lowest mobile groups.
@@ -1103,6 +1218,7 @@ fn lowest_labelling(
         atom_at,
         stabilizer,
         iso: best.2.clone(),
+        fixed_h: None,
     })
 }
 

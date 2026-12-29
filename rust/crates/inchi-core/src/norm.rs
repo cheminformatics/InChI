@@ -131,3 +131,33 @@ pub fn normalize(atoms: &mut [Atom], isotopic: bool) -> NormInfo {
     }
     info
 }
+
+/// `mark_alt_bonds_and_taut_groups` for the non-tautomeric pass of `-FixedH` (C calls it with `t_group_info` NULL
+/// and the tautomeric flags cleared): bonds are normalised and the alternating ones marked, but no proton is moved
+/// or removed, no charge group is formed and no mobile-H group is made.
+pub fn normalize_fixed(atoms: &mut [Atom]) -> NormInfo {
+    let arom_radical = atoms
+        .iter()
+        .position(|a| a.radical == 2 && a.neighbor.len() == 2 && a.bond_type[..] == [4, 4]);
+    if let Some(i) = arom_radical {
+        atoms[i].radical = 0;
+        atoms[i].num_h += 1;
+    }
+    atom_type::mark_at_type(atoms);
+    let mut info = NormInfo::default();
+    let (mut net, _) = bns::init(atoms);
+    forbidden::set_forbidden_edges(&mut net, atoms);
+    if let Some(i) = arom_radical {
+        info.aromatic_error = !alt_bonds::adjust_flow(&mut net, atoms);
+        atoms[i].radical = 2;
+        atoms[i].num_h -= 1;
+    }
+    info.aromatic_error |= !alt_bonds::adjust_flow(&mut net, atoms);
+    atom_type::mark_at_type(atoms);
+    let mut charges = charge_groups::Search::default();
+    charge_groups::mark_charge_groups(&mut charges, &mut net, atoms);
+    alt_bonds::test_and_mark(&mut net, atoms);
+    alt_bonds::remove_marks(atoms);
+    stereo_bonds::mark_non_stereo(atoms);
+    info
+}

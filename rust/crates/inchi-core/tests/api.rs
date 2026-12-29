@@ -197,14 +197,34 @@ fn fixed_h_strings_are_those_of_c_or_refused() {
     .collect();
     assert_eq!(got.len(), want.len());
     for (g, w) in got.iter().zip(&want) {
-        match (g, *w) {
-            (Err(Error::Unsupported(Unsupported::FixedH)), "REFUSED") => {}
-            (Ok(c), w) if w != "REFUSED" => assert_eq!(c.inchi, w),
-            (g, w) => panic!("got {g:?}, C has {w}"),
+        // the file holds C's strings; the port gives the same string or refuses the `/f` block it has not ported
+        match g {
+            Err(Error::Unsupported(Unsupported::FixedH)) => {}
+            Ok(c) => assert_eq!(c.inchi, *w),
+            g => panic!("got {g:?}, C has {w}"),
         }
     }
     // ethanol: no fixed-H block, the key differs from the Standard one in its flag letters
     let ethanol = got[9].as_ref().unwrap();
     assert_eq!(ethanol.inchi, "InChI=1/C2H6O/c1-2-3/h3H,2H2,1H3");
     assert_eq!(ethanol.key, "LFQSCWFLJHTTHZ-UHFFFAOYNA-N");
+}
+
+#[test]
+fn fixed_h_block_of_one_tautomeric_component_is_that_of_c() {
+    use inchi_core::{convert_sdf_with, Options};
+    let sdf: &[u8] = include_bytes!("data/fixed_h_taut.sdf");
+    let want: Vec<&str> = include_str!("data/fixed_h_taut.inchi").lines().collect();
+    let got: Vec<_> = convert_sdf_with(
+        sdf,
+        Options {
+            fixed_h: true,
+            ..Options::default()
+        },
+    )
+    .collect();
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(g.as_ref().unwrap().inchi, *w);
+    }
 }

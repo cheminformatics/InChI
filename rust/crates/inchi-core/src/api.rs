@@ -59,8 +59,8 @@ pub enum StereoType {
 pub struct Options {
     pub mode: Mode,
     pub stereo: StereoType,
-    /// C's `-FixedH`: a non-standard string, `InChI=1/...`. Structures with a fixed-H block (`/f`) are refused for now
-    /// ([`Unsupported::FixedH`]).
+    /// C's `-FixedH`: a non-standard string, `InChI=1/...`. The fixed-H block (`/f`) is written for one component with
+    /// mobile-H groups; other structures that need a block are refused ([`Unsupported::FixedH`]).
     pub fixed_h: bool,
 }
 

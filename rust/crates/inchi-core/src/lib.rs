@@ -85,7 +85,7 @@ pub enum Unsupported {
     CError,
     TooSymmetric,
     Tautomer,
-    /// `-FixedH` on a structure whose string has a fixed-H block (`/f`, mobile-H groups or protons): not ported yet
+    /// `-FixedH` on a structure whose fixed-H block is not ported (moved or removed protons, several components, isotopes, fixed-only stereo centres)
     /// (PLANS.md entry 419)
     FixedH,
     /// the result changed when the atoms were renumbered: some rule depends on the drawing order
@@ -106,9 +106,10 @@ pub fn inchi_simple_checked(atoms_in: &[InpAtom]) -> Result<String, Unsupported>
 }
 
 /// [`inchi_simple`] (`check_order`: [`inchi_simple_checked`]) with C's `-FixedH` (`fixed_h`): the string starts `InChI=1/`
-/// (not a Standard InChI), and a structure that has a fixed-H block (`/f`: a mobile-H group, a removed proton, isotopic H
-/// on a heteroatom) is refused with [`Unsupported::FixedH`], as its block needs the second, non-tautomeric canonical
-/// pass (PLANS.md entry 419). A structure without one has the Standard string with `1` for `1S`.
+/// (not a Standard InChI). The fixed-H block (`/f`) is written for one component with mobile-H groups (PLANS.md entry
+/// 420); a structure whose block is not ported (a moved or removed proton, several components, isotopes, fixed-only
+/// stereo centres) is refused with [`Unsupported::FixedH`]. A structure without a block has the Standard string with
+/// `1` for `1S`.
 pub fn inchi_simple_with(
     atoms_in: &[InpAtom],
     check_order: bool,
@@ -188,8 +189,79 @@ fn isc_all_of(built: &[Component]) -> Vec<usize> {
     (0..built.len()).filter(|&i| built[i].ilayer).collect()
 }
 
-/// The string of the components of one structure.
+/// The string of the components of one structure, with the `/f` block of `-FixedH` where a component has one.
 fn write_inchi(
+    mut built: Vec<Component>,
+    p_total: i32,
+    het_any: bool,
+    het_tot: (u32, u32, u32),
+) -> Result<String, Unsupported> {
+    built.sort_by(compare_components);
+    let fixed = fixed_block(&built)?;
+    let mut s = write_main(built, p_total, het_any, het_tot)?;
+    s.push_str(&fixed);
+    Ok(s)
+}
+
+/// C's `/f` block for components with fixed H on mobile-group endpoints (`str_FixedH_atoms`): the fixed-H layer of
+/// each component, separated by `;`, equal non-empty neighbours written once with a repeat count. Components that
+/// are equal in every main layer but differ in the fixed one are ordered by it in C: refused.
+fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
+    if built.iter().all(|c| c.fixed.is_none()) {
+        return Ok(String::new());
+    }
+    // C also orders the components of the non-tautomeric structure and writes the transposition `/o` when that order
+    // differs (`bin_AuxTautTrans`): not ported, so a single component only
+    if built.len() > 1 {
+        return Err(Unsupported::FixedH);
+    }
+    let layer = |c: &Component| c.fixed.clone().unwrap_or_else(|| vec![0; c.natoms]);
+    for a in 0..built.len() {
+        for b in a + 1..built.len() {
+            if compare_components(&built[a], &built[b]) == std::cmp::Ordering::Equal
+                && layer(&built[a]) != layer(&built[b])
+            {
+                return Err(Unsupported::FixedH);
+            }
+        }
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < built.len() {
+        let f = layer(&built[i]);
+        if f.iter().all(|&x| x == 0) {
+            parts.push(String::new());
+            i += 1;
+            continue;
+        }
+        let mut k = 1;
+        while i + k < built.len() && layer(&built[i + k]) == f {
+            k += 1;
+        }
+        let t = layers::h_string(&f);
+        parts.push(if k > 1 { format!("{k}*{t}") } else { t });
+        i += k;
+    }
+    let mut out = format!("/f/h{}", parts.join(";"));
+    if let Some(b) = &built[0].fixed_b {
+        let txt: Vec<String> = b
+            .iter()
+            .map(|&(h, l, p)| {
+                let sign = match p {
+                    1 => '-',
+                    2 => '+',
+                    _ => '?',
+                };
+                format!("{h}-{l}{sign}")
+            })
+            .collect();
+        out.push_str("/b");
+        out.push_str(&txt.join(","));
+    }
+    Ok(out)
+}
+
+fn write_main(
     mut built: Vec<Component>,
     p_total: i32,
     het_any: bool,
@@ -757,6 +829,10 @@ fn taut_string(tv: &[u16]) -> String {
 }
 
 struct Component {
+    /// `-FixedH`: the H the endpoints of mobile groups have in the non-tautomeric structure, in canonical order
+    fixed: Option<Vec<i32>>,
+    /// `-FixedH`: the double bond stereo of the non-tautomeric structure, when it differs from the main one
+    fixed_b: Option<Vec<(u16, u16, i8)>>,
     iso: Vec<(u16, Option<i32>, u8, u8, u8)>,
     bstereo: Vec<(u16, u16, i8)>,
     meso: bool,
