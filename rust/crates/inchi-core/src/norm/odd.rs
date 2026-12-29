@@ -454,7 +454,7 @@ fn terminal_pair(atoms: &mut [Atom], n_ions: &mut Ions, i: usize, kind: u8) {
     let anion_n = a.charge == -1
         && n_ions.n_minus > 0
         && n_ions.n_plus + n_ions.o_plus + n_ions.c_plus > 0
-        && m.bonds_valence(i) + m.num_of_h(i) == 2
+        && m.bonds_valence(i) + numh(a) == 2
         && group(a.el_number) == N;
     if !(neutral_o || anion_o || anion_n) {
         return;
@@ -685,9 +685,9 @@ fn inner_pair(atoms: &mut [Atom], n_ions: &mut Ions, i: usize, kind: u8) {
         let n = m.nb(i, k);
         let t = &atoms[n];
         let fits = if partner == C {
-            t.neighbor.len() <= 3 && t.chem_bonds_valence as i32 + m.num_of_h(n) == 3
+            t.neighbor.len() <= 3 && t.chem_bonds_valence as i32 + numh(t) == 3
         } else {
-            m.num_bonds(n) <= 2 && m.bonds_valence(n) + m.num_of_h(n) == 2
+            m.num_bonds(n) <= 2 && m.bonds_valence(n) + numh(t) == 2
         };
         t.charge == -1 && fits && a.bond_type[k] == order && group(t.el_number) == partner
     });
@@ -734,10 +734,10 @@ fn triple_o(atoms: &mut [Atom], n_ions: &mut Ions, i: usize) {
     let (mut anion, mut cation) = (None, None);
     for (n, k) in [(m0, 0), (m1, 1)] {
         let t = &atoms[n];
-        if t.charge == -1 && m.num_bonds(n) as i32 + m.num_of_h(n) == 2 && group(t.el_number) == N {
+        if t.charge == -1 && m.num_bonds(n) as i32 + numh(t) == 2 && group(t.el_number) == N {
             anion = Some(n);
         } else if t.charge == 1
-            && t.chem_bonds_valence as i32 + m.num_of_h(n) == 3
+            && t.chem_bonds_valence as i32 + numh(t) == 3
             && group(t.el_number) == C
         {
             cation = Some((n, k));
@@ -780,7 +780,7 @@ fn triple_n(atoms: &mut [Atom], n_ions: &mut Ions, i: usize) {
     let charges = list.map(|n| atoms[n].charge);
     let three = (0..3)
         .filter(|&k| {
-            charges[k] != 0 && atoms[list[k]].chem_bonds_valence as i32 + m.num_of_h(list[k]) == 3
+            charges[k] != 0 && atoms[list[k]].chem_bonds_valence as i32 + numh(&atoms[list[k]]) == 3
         })
         .count();
     if charges.iter().filter(|&&c| c == 0).count() != 1
@@ -830,7 +830,7 @@ fn triple_nitrile(atoms: &mut [Atom], n_ions: &mut Ions, i: usize) {
         return;
     };
     let (j, list) = ([j0, j1], [m0, m.nb(i, j1)]);
-    let v = list.map(|n| atoms[n].chem_bonds_valence as i32 + m.num_of_h(n));
+    let v = list.map(|n| atoms[n].chem_bonds_valence as i32 + numh(&atoms[n]));
     if atoms[list[0]].charge + atoms[list[1]].charge != 0
         || v[0] + v[1] != 6
         || (v[0] - v[1]).abs() > 2
@@ -852,7 +852,7 @@ fn triple_nitrile(atoms: &mut [Atom], n_ions: &mut Ions, i: usize) {
         return;
     };
     let (n_p, n_m) = (list[p], list[q]);
-    if atoms[n_p].neighbor.len() as i32 + m.num_of_h(n_p) != 2 {
+    if atoms[n_p].neighbor.len() as i32 + numh(&atoms[n_p]) != 2 {
         return;
     }
     let charged = atoms[n_p].charge != 0;

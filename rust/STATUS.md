@@ -49,8 +49,8 @@ Records that C itself rejects ("both reject") are listed separately. "Refused" i
 
 | Set | Records | Match | Refused | Both reject | Wrong |
 |---|---|---|---|---|---|
-| ext (`InChI_TestSet_ext`) | 2190 | 2174 | 15 | 1 | 0 |
-| ext, atoms shuffled (seed 1) | 2190 | 2174 | 15 | 1 | 0 |
+| ext (`InChI_TestSet_ext`) | 2190 | 2177 | 12 | 1 | 0 |
+| ext, atoms shuffled (seed 1) | 2190 | 2177 | 12 | 1 | 0 |
 | ccdc (organometallics) | 529 | 438 | 3 | 88 | 0 |
 | alex_clark | 6355 | 1978 | 0 | 4377 | 0 |
 | mcule_20000 | 20000 | 20000 | 0 | 0 | 0 |
@@ -64,11 +64,11 @@ PubChem Compound (9 files of 500,000 CIDs each, from `Compound_000000001` to `Co
 
 | File | Records | Match | Both reject | Refused | Wrong | Shuffled: wrong |
 |---|---|---|---|---|---|---|
-| PubChem Compound, 9 files | 3,393,550 | 3,393,430 | 0 | 120 (`Stereo` 96, `Isotopes` 21, `TooSymmetric` 3) | 0 | 0 |
-| PubChem Substance, 9 files | 3,510,033 | 3,326,460 | 183,509 | 63 (`OddBond` 58, `Isotopes` 5) | 1 | 1 |
+| PubChem Compound, 9 files | 3,393,550 | 3,393,526 | 0 | 24 (`Isotopes` 21, `TooSymmetric` 3) | 0 | 0 |
+| PubChem Substance, 9 files | 3,510,033 | 3,326,461 | 183,509 | 63 (`OddBond` 58, `Isotopes` 5) | 0 | 0 |
 | ChEMBL 37 | 2,897,819 | 2,897,815 | 0 | 4 (`Isotopes`) | 0 | 0 |
 
-The one wrong string is Substance 349589 of `Substance_249000001`: a charged hydrazone-type input (`[N+](=C)[NH-]`) where C keeps `26H` fixed and the port builds a mobile group `(H-,26,29)` with an oxygen (open, entry 416). The `Stereo` refusals of Compound are a guard (see Known gaps). Records that cannot be shuffled (other `M` lines, V3000) are left out of the shuffled runs: 62,945 of Substance, none of Compound.
+No wrong string in 6.9 million records (Substance 349589 and the 17 records with a `/b` next to a carbene were one cause, an explicit H on a charged atom, fixed in entry 418). Records that cannot be shuffled (other `M` lines, V3000) are left out of the shuffled runs: 62,945 of Substance, none of Compound.
 
 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
@@ -97,7 +97,6 @@ Threads, `-j N` on one file of 499,008 records (3.2 GB), wall time, the machine 
 ## Known gaps
 
 - Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (6 in ext), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
-- A guard refuses `/b` next to a carbene (`[CH2-]` on `[N+]`, `C=[metal]`, `N[CH]`): C writes no `/b` there and its rule is not known (entry 416). It refuses 96 of 3.4 million Compound records, 79 of which C writes the same `/b` for as the port (17 were wrong).
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
 - Not started: FixedH and the other options of phase 4 (only the stereo type is done), a C ABI.

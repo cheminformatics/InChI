@@ -362,42 +362,11 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         "write",
         write_inchi(built, protons, het_tot != (0, 0, 0), het_tot)
     )?;
-    if s.contains("/b") && carbene_beside_double_bond(atoms_in) {
-        return Err(Unsupported::Stereo);
-    }
     // only protons: there is no formula layer to separate from `/p`
     Ok(if nothing {
         s.replacen("//p", "/p", 1)
     } else {
         s
-    })
-}
-
-/// A non-metal atom with a double bond whose neighbour is a bare carbene carbon: `[CH2-]` on a positive atom (the drawn
-/// form of an azomethine ylide), `C=[V]` (a metal carbene) or `N[CH]` (an explicit valence of 2), the carbon of the first two having no
-/// other heavy neighbour. C writes no `/b` for such a double bond, in 17 of 6.9 million PubChem records (entry 416),
-/// where the port does; the rule of C is not known, so a `/b` for a structure with one of these is refused.
-fn carbene_beside_double_bond(atoms: &[InpAtom]) -> bool {
-    fn nb(a: &InpAtom) -> impl Iterator<Item = (usize, u8)> + '_ {
-        (0..a.valence.max(0) as usize).map(|k| (a.neighbor[k] as usize, a.bond_type[k]))
-    }
-    let metal = |i: usize| inchi_mol::is_el_a_metal(atoms[i].el_number);
-    atoms.iter().enumerate().any(|(yi, y)| {
-        !metal(yi)
-            && nb(y).any(|(_, t)| t == 2)
-            && nb(y).any(|(xi, _)| {
-                let x = &atoms[xi];
-                x.el_number == 6
-                    && ((nb(x)
-                        .filter(|&(n, _)| atoms[n].el_number != 1 && !metal(n))
-                        .count()
-                        == 1
-                        && ((x.charge < 0 && y.charge > 0)
-                            || (x.charge == 0
-                                && x.radical == 0
-                                && x.chem_bonds_valence + x.num_h < 4)))
-                        || nb(x).any(|(m, t)| t >= 2 && metal(m)))
-            })
     })
 }
 

@@ -145,19 +145,35 @@ fn isotopic_layers_equal_the_c_strings() {
     }
 }
 
-/// Found by the comparison with C on 6.9 million PubChem records (PLANS.md entry 416). Record 1: two equivalent mobile-H
-/// groups whose endpoint ranges interleave (Compound 319172 of the first file), C's order `(H2,10,11,14)(H2,9,12,13)`.
-/// Records 2 to 5: a double bond next to a carbene (a metal carbene `C=[V]`, a `[CH2-]` on a `[N+]`, `N[CH]`, a metal
-/// carbene with Cl); C writes no `/b` for them, the port does not know why and refuses.
+/// Found by the comparison with C on 6.9 million PubChem records (PLANS.md entries 416 and 418). Record 1: two equivalent
+/// mobile-H groups whose endpoint ranges interleave (Compound 319172 of the first file), C's order
+/// `(H2,10,11,14)(H2,9,12,13)`. Records 2 to 5: a double bond next to a carbene (a metal carbene `C=[V]`, a `[CH2-]` on a
+/// `[N+]`, `N[CH]`, a metal carbene with Cl); C writes no `/b`. The port wrote one until entry 418 (an explicit H on a
+/// charged atom, see the next test) and refused them in between. `pubchem_3m.inchi` holds C's strings.
 #[test]
 fn pubchem_interleaved_groups_and_carbene_neighbours() {
     let sdf: &[u8] = include_bytes!("data/pubchem_3m.sdf");
-    let got: Vec<_> = convert_sdf(sdf, Mode::Default).collect();
-    assert_eq!(
-        got[0].as_ref().expect("converted").inchi,
-        "InChI=1S/C6H4Cl2N6/c7-5-11-1-2(4(10)14-5)12-6(8)13-3(1)9/h(H2,10,11,14)(H2,9,12,13)"
-    );
-    for r in &got[1..5] {
-        assert!(r.is_err(), "refused: {r:?}");
+    let want: Vec<&str> = include_str!("data/pubchem_3m.inchi").lines().collect();
+    let got: Vec<String> = convert_sdf(sdf, Mode::Default)
+        .map(|r| r.expect("converted").inchi)
+        .collect();
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(g, w);
     }
+}
+
+/// Entry 418: an `[N-]` with an explicit H next to an `[N+]=C`. C pairs the charges (`fix_odd_things`, kinds 10 to 15)
+/// testing the partner with `NUMH`, the stored H count, which leaves out an explicit H neighbour; the port counted it
+/// and wrote a mobile-H group `(H-,26,29)`. Record 2 is Substance 349589 of the 3 million set.
+#[test]
+fn explicit_h_on_a_charged_partner_is_paired_like_c() {
+    let sdf: &[u8] = include_bytes!("data/explicit_h_ion_pair.sdf");
+    let want: Vec<&str> = include_str!("data/explicit_h_ion_pair.inchi")
+        .lines()
+        .collect();
+    let got: Vec<String> = convert_sdf(sdf, Mode::Default)
+        .map(|r| r.expect("converted").inchi)
+        .collect();
+    assert_eq!(got, want);
 }
