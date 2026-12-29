@@ -85,6 +85,9 @@ pub enum Unsupported {
     CError,
     TooSymmetric,
     Tautomer,
+    /// `-FixedH` on a structure whose string has a fixed-H block (`/f`, mobile-H groups or protons): not ported yet
+    /// (PLANS.md entry 419)
+    FixedH,
     /// the result changed when the atoms were renumbered: some rule depends on the drawing order
     /// (only from the `_checked` functions)
     OrderDependent,
@@ -92,17 +95,30 @@ pub enum Unsupported {
 
 /// Generate `InChI=1S/...` for the supported subset.
 pub fn inchi_simple(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
-    simple(atoms_in, false)
+    simple(atoms_in, false, false)
 }
 
 /// [`inchi_simple`] that also converts four renumbered copies of the atoms and refuses with
 /// `OrderDependent` if the string differs: some inputs are drawn so that a rule of ours (or of C) depends on the atom
 /// order. About five times the work of [`inchi_simple`].
 pub fn inchi_simple_checked(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
-    simple(atoms_in, true)
+    simple(atoms_in, true, false)
 }
 
-fn simple(atoms_in: &[InpAtom], check_order: bool) -> Result<String, Unsupported> {
+/// [`inchi_simple`] (`check_order`: [`inchi_simple_checked`]) with C's `-FixedH` (`fixed_h`): the string starts `InChI=1/`
+/// (not a Standard InChI), and a structure that has a fixed-H block (`/f`: a mobile-H group, a removed proton, isotopic H
+/// on a heteroatom) is refused with [`Unsupported::FixedH`], as its block needs the second, non-tautomeric canonical
+/// pass (PLANS.md entry 419). A structure without one has the Standard string with `1` for `1S`.
+pub fn inchi_simple_with(
+    atoms_in: &[InpAtom],
+    check_order: bool,
+    fixed_h: bool,
+) -> Result<String, Unsupported> {
+    let s = simple(atoms_in, check_order, fixed_h)?;
+    Ok(if fixed_h { s.replacen("1S", "1", 1) } else { s })
+}
+
+fn simple(atoms_in: &[InpAtom], check_order: bool, fixed_h: bool) -> Result<String, Unsupported> {
     // a charged radical atom in an aromatic (type 4) system: C may fail with 'Cannot process aromatic bonds' (-9986),
     // which the normaliser does not detect (found by dsyn3)
     if atoms_in.iter().any(|a| {
@@ -120,7 +136,8 @@ fn simple(atoms_in: &[InpAtom], check_order: bool) -> Result<String, Unsupported
         return Err(Unsupported::OddBond);
     }
     // `None`: the input is outside what the normaliser reads (bond types, more than 20 bonds)
-    from_norm::from_atoms(atoms_in, check_order).map_err(|e| e.unwrap_or(Unsupported::OddBond))
+    from_norm::from_atoms(atoms_in, check_order, fixed_h)
+        .map_err(|e| e.unwrap_or(Unsupported::OddBond))
 }
 
 const ORDER_CHECKS: u64 = 4;

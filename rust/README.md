@@ -52,6 +52,8 @@ zcat chembl.sdf.gz | target/release/inchi-simple -j 8 - | target/release/inchike
 
 ### Stereo type
 
+`--fixed-h` is C's `-FixedH`: a non-standard `InChI=1/...` string (key ending `NA`). A structure that C gives a fixed-H block (`/f`: a mobile-H group, a moved proton, isotopic H on a heteroatom) is refused for now (`UNSUPPORTED FixedH`); every other string is C's (`FIXEDH=1 scripts/diff_inchi.py`).
+
 `--stereo none|rel|rac` writes what C writes under `-SNon`, `-SRel`, `-SRac` (the default is `abs`, C's `-SAbs`): `none` drops the stereo layers and keeps the `S` of a Standard InChI, `rel` and `rac` drop `/m`, write `/s2` or `/s3`, and give a non-standard `InChI=1/...` string (and a key ending `NA`). On every record the port answers in ext, ccdc, mcule, pubfull, alex_clark and 100,000-record ChEMBL and PubChem Substance samples (also isotopically mutated ones) every string is one of C's (`scripts/diff_stereo.sh`).
 
 ### Default and checked mode
@@ -90,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Mode::Default` converts once, `Mode::CheckOrder` is the checked mode; `convert_molfile_with` and `convert_sdf_with` take `Options { mode, stereo }` (`StereoType::Absolute`, `None`, `Relative`, `Racemic`). Lower level: `inchi_mol::SdfReader` (`new` for bytes, `from_reader` for a stream) and `read_inp_atoms` give the atom array, `inchi_core::inchi_simple(atoms)` and `inchi_simple_checked(atoms)` the string; `bin/inchi_simple.rs` is the complete loop. The example above is compiled by `cargo test`.
+`Mode::Default` converts once, `Mode::CheckOrder` is the checked mode; `convert_molfile_with` and `convert_sdf_with` take `Options { mode, stereo, fixed_h }` (`StereoType::Absolute`, `None`, `Relative`, `Racemic`). Lower level: `inchi_mol::SdfReader` (`new` for bytes, `from_reader` for a stream) and `read_inp_atoms` give the atom array, `inchi_core::inchi_simple(atoms)` and `inchi_simple_checked(atoms)` the string; `bin/inchi_simple.rs` is the complete loop. The example above is compiled by `cargo test`.
 
 ## Limits
 

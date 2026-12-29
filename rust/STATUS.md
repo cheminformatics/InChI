@@ -25,7 +25,7 @@ Reads molfiles and SDF files (V2000, V3000) and writes Standard InChI. More (out
 | 1 | InChIKey (`inchi-key`) | done |
 | 2 | Molfile/SDF reader V2000 and V3000, atom array (`inchi-mol`, `inchi-data`) | done |
 | 3 | Structure to InChI string (`inchi-core`): normalisation, tautomers, stereo, isotopes, canonical numbering, layers | done for most structures; the rest is refused with a reason (`Unsupported`) |
-| 4 | Extended features | one option: stereo type (`-SNon`, `-SRel`, `-SRac`); FixedH and the rest not started |
+| 4 | Extended features | stereo type (`-SNon`, `-SRel`, `-SRac`); `-FixedH` milestone 1: non-standard string `InChI=1/`, structures with a fixed-H block (`/f`) refused (`FixedH`), the block itself not started (entry 419); the other options not started |
 | 5 | C ABI / API | Rust API done (`convert_molfile`, `convert_sdf`); no C ABI |
 
 ## Two modes
@@ -72,6 +72,21 @@ No wrong string in 6.9 million records (Substance 349589 and the 17 records with
 
 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
+## Results: `-FixedH` (entry 419, milestone 1)
+
+Compared with `inchi-1 -FixedH`. Only structures without a fixed-H block (`/f`) are answered; the others are refused (`FixedH`) until the block is ported. Measured 2026-12-29.
+
+| Set | Records | Match | Refused (`FixedH`) | Wrong |
+|---|---|---|---|---|
+| ext (plain and shuffled) | 2,190 | 1,272 | 917 (906) | 0 |
+| ccdc | 529 | 245 | 196 (193) | 0 |
+| alex_clark | 6,355 | 1,154 | 824 (824) | 0 |
+| mcule_20000 | 20,000 | 10,635 | 9,365 (9,365) | 0 |
+| PubChem Compound, 9 files | 3,393,550 | 1,298,616 | 2,094,934 (2,094,910) | 0 |
+| PubChem Substance, 9 files | 3,510,033 | 1,546,399 | 1,780,125 (1,780,062) | 0 |
+
+The rest of ccdc, alex and Substance are records C rejects too. Shuffled PubChem: the same counts, 0 wrong.
+
 ## Results: mutation tests (default mode)
 
 100,000-record samples of the three files, each mutated in seven ways (isotopic H, isotopic heavy atoms, charge, bond order, wedge bonds, element, atom shuffle), 3 seeds of 50,000 records each: 3,150,000 records in all, run with the final tree in the default mode: 3,038,428 match, 111,572 refused, 0 wrong, no crashes (entries 409, 413, 414). Most refusals in the bond kind are `OddBond` on the PubChem files, which have explicit H: the mutation makes a multiple bond to an H atom, an artefact of the test.
@@ -99,7 +114,7 @@ Threads, `-j N` on one file of 499,008 records (3.2 GB), wall time, the machine 
 - Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (6 in ext), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
-- Not started: FixedH and the other options of phase 4 (only the stereo type is done), a C ABI.
+- `-FixedH`: only structures without a fixed-H block (no mobile-H group, moved proton or heteroatom isotopic H) are answered, about half of the PubChem records; the `/f` block (second canonical numbering, `/o`) is not started. Other options of phase 4 and a C ABI: not started.
 
 ## Where things are
 

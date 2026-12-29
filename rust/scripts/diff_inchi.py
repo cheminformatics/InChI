@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Compare Rust inchi-simple with the C inchi-1 on the records of an SDF.
 usage: diff_inchi.py <c inchi-1> <rust inchi-simple> file.sdf [max_records] [offset]
-Only the first line of each C result (InChI=...) is compared. MAIN_ONLY=1 drops C's stereo layers first. Categories:
+Only the first line of each C result (InChI=...) is compared. MAIN_ONLY=1 drops C's stereo layers first. FIXEDH=1 runs
+both with -FixedH / --fixed-h (every difference is then a MISMATCH, whatever layers C writes). Categories:
   match / mismatch (both produced a string) / unsupported (Rust declined) / error."""
 import sys, os, subprocess, tempfile, collections
 from concurrent.futures import ThreadPoolExecutor
@@ -20,13 +21,14 @@ import atexit, shutil
 tmp = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)
 sub = os.path.join(tmp, 'sub.sdf'); open(sub, 'wb').write(b''.join(recs))
-rust = subprocess.run([r_exe, sub], capture_output=True, text=True, errors='replace').stdout.splitlines()
+fixedh = bool(os.environ.get('FIXEDH'))
+rust = subprocess.run([r_exe, sub] + (['--fixed-h'] if fixedh else []), capture_output=True, text=True, errors='replace').stdout.splitlines()
 rust = rust[:len(recs)]
 
 def run_c(i):
     f = os.path.join(tmp, f'r{i}.sdf'); o = os.path.join(tmp, f'r{i}.out')
     open(f, 'wb').write(recs[i])
-    subprocess.run([c_exe, f, o, '-AuxNone', '-NoLabels', '-Key'][:5], capture_output=True)
+    subprocess.run([c_exe, f, o, '-AuxNone', '-NoLabels', '-Key'][:5] + (['-FixedH'] if fixedh else []), capture_output=True)
     try:
         for l in open(o, errors='replace'):
             if l.startswith('InChI='):
@@ -51,7 +53,7 @@ for i, (c, r) in enumerate(zip(cres, rust)):
     else:
         import re
         layers = c.split('/')[2:]
-        extra = {l[0] for l in layers if l[0] not in 'chqpbtmsi'}
+        extra = set() if fixedh else {l[0] for l in layers if l[0] not in 'chqpbtmsi'}
         if extra:
             cat['mismatch-out-of-scope'] += 1
             for e in extra: unsup['C has /' + e if e != 'taut' else 'C has mobile H'] += 1

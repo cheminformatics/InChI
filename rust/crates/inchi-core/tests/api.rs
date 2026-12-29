@@ -177,3 +177,34 @@ fn explicit_h_on_a_charged_partner_is_paired_like_c() {
         .collect();
     assert_eq!(got, want);
 }
+
+/// `-FixedH` (PLANS.md entry 419): the string is not a Standard InChI (`InChI=1/`, key flag `N`); a structure with a
+/// fixed-H block (`/f`: a mobile-H group, a group without mobile H, a moved proton, isotopic H on a heteroatom) is refused
+/// until that block is ported. `fixed_h.inchi` holds C's string under `-FixedH` for each record of `fixed_h.sdf`, or
+/// `REFUSED` where it has an `/f` block.
+#[test]
+fn fixed_h_strings_are_those_of_c_or_refused() {
+    use inchi_core::{convert_sdf_with, Error, Options, Unsupported};
+    let sdf: &[u8] = include_bytes!("data/fixed_h.sdf");
+    let want: Vec<&str> = include_str!("data/fixed_h.inchi").lines().collect();
+    let got: Vec<_> = convert_sdf_with(
+        sdf,
+        Options {
+            fixed_h: true,
+            ..Options::default()
+        },
+    )
+    .collect();
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        match (g, *w) {
+            (Err(Error::Unsupported(Unsupported::FixedH)), "REFUSED") => {}
+            (Ok(c), w) if w != "REFUSED" => assert_eq!(c.inchi, w),
+            (g, w) => panic!("got {g:?}, C has {w}"),
+        }
+    }
+    // ethanol: no fixed-H block, the key differs from the Standard one in its flag letters
+    let ethanol = got[9].as_ref().unwrap();
+    assert_eq!(ethanol.inchi, "InChI=1/C2H6O/c1-2-3/h3H,2H2,1H3");
+    assert_eq!(ethanol.key, "LFQSCWFLJHTTHZ-UHFFFAOYNA-N");
+}

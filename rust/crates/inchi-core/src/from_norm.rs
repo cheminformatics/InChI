@@ -7,14 +7,18 @@ use std::collections::BTreeMap;
 
 /// The string for the atoms as given.
 pub fn inchi_norm(atoms: &[InpAtom]) -> Result<String, Unsupported> {
-    once(atoms)
+    once(atoms, false)
 }
 
 /// [`inchi_norm`], refused if the string changes when the atoms are renumbered (about five times the work).
 pub fn inchi_norm_checked(atoms: &[InpAtom]) -> Result<String, Unsupported> {
-    let result = once(atoms)?;
+    checked(atoms, false)
+}
+
+fn checked(atoms: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported> {
+    let result = once(atoms, fixed_h)?;
     for seed in 0..ORDER_CHECKS {
-        if once(&renumber(atoms, seed)).ok().as_ref() != Some(&result) {
+        if once(&renumber(atoms, seed), fixed_h).ok().as_ref() != Some(&result) {
             return Err(Unsupported::OrderDependent);
         }
     }
@@ -26,6 +30,7 @@ pub fn inchi_norm_checked(atoms: &[InpAtom]) -> Result<String, Unsupported> {
 pub(super) fn from_atoms(
     atoms: &[InpAtom],
     check_order: bool,
+    fixed_h: bool,
 ) -> Result<String, Option<Unsupported>> {
     // the released C refuses atoms with more than 20 bonds (the reader here allows 50)
     if atoms.iter().any(|a| a.valence > 20) {
@@ -40,9 +45,9 @@ pub(super) fn from_atoms(
         return Err(None);
     }
     let r = if check_order {
-        inchi_norm_checked(atoms)
+        checked(atoms, fixed_h)
     } else {
-        inchi_norm(atoms)
+        once(atoms, fixed_h)
     };
     if let Err(e) = &r {
         why!("NORMWHY {e:?}");
@@ -309,15 +314,19 @@ fn canonical_stereo_with(
     checked.unwrap_or(Err(Unsupported::Stereo))
 }
 
-fn once(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
+fn once(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported> {
     if atoms_in.is_empty() {
         return Err(Unsupported::Empty);
     }
     // the port may still hit a state it does not know: decline then
-    std::panic::catch_unwind(|| normalised(atoms_in)).unwrap_or(Err(Unsupported::Tautomer))
+    std::panic::catch_unwind(|| normalised(atoms_in, fixed_h)).unwrap_or(Err(Unsupported::Tautomer))
 }
 
-fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
+/// `fixed_h`: for `-FixedH` (PLANS.md entry 419). C then writes a second, non-tautomeric block (`/f`) for a structure
+/// with a mobile-H group (even one without a mobile H), a removed proton or isotopic H on a heteroatom; that block is not
+/// ported yet, so such a structure is refused (`Unsupported::FixedH`). Any other string only has `1` for `1S`.
+fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported> {
+    let mut fixed_block = false;
     let mut built = Vec::new();
     let mut protons = 0;
     let mut het_tot = (0u32, 0u32, 0u32);
@@ -343,12 +352,18 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         het_tot.1 += info.removed_iso[1] as u32;
         het_tot.2 += info.removed_iso[0] as u32;
         protons += info.removed_protons;
+        // a proton moved (`flags`), even if as many were added as removed, or a group without mobile H
+        fixed_block |= !info.groups.is_empty()
+            || info.flags != 0
+            || info.removed_protons != 0
+            || info.removed_iso != [0; 3];
         // a lone proton is only counted, in `/p`
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {
             continue;
         }
         let (mut c, _, labelling) = stage!("component", component(&atoms, &info))?;
         let het = het_iso_totals(&atoms);
+        fixed_block |= het != (0, 0, 0);
         if het != (0, 0, 0) {
             het_tot.0 += het.0;
             het_tot.1 += het.1;
@@ -356,6 +371,9 @@ fn normalised(atoms_in: &[InpAtom]) -> Result<String, Unsupported> {
         }
         stage!("add_stereo", add_stereo(&mut c, &atoms, &info, &labelling))?;
         built.push(c);
+    }
+    if fixed_h && fixed_block {
+        return Err(Unsupported::FixedH);
     }
     let nothing = built.is_empty();
     let s = stage!(

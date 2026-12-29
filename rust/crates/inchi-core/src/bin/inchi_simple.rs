@@ -1,13 +1,14 @@
 //! Prints one line per SDF record: `InChI=...` or `UNSUPPORTED <reason>` / `ERROR <code>`.
 //!
-//! usage: inchi-simple [--check-order] [--stereo abs|none|rel|rac] [-j N] file.sdf | -
+//! usage: inchi-simple [--check-order] [--stereo abs|none|rel|rac] [--fixed-h] [-j N] file.sdf | -
 //!
 //! The input is read as a stream (`-`: standard input), never held in memory as a whole.
 //! `--check-order` converts renumbered copies too and refuses what depends on the atom order (about five times slower).
-//! `--stereo` is C's `-SAbs` (default), `-SNon`, `-SRel`, `-SRac`.
+//! `--stereo` is C's `-SAbs` (default), `-SNon`, `-SRel`, `-SRac`. `--fixed-h` is C's `-FixedH` (`InChI=1/...`); a structure
+//! with a fixed-H block (`/f`) is refused for now (`UNSUPPORTED FixedH`).
 //! `-j N` converts records on N threads (`-j 0`: one per core) while one more thread reads the next batch; the lines come
 //! out in the order of the records, the same as with one thread (`-j 1`, the default, uses one thread only).
-use inchi_core::{inchi_simple, inchi_simple_checked, with_stereo_type, StereoType};
+use inchi_core::{inchi_simple_with, with_stereo_type, StereoType};
 use inchi_mol::{read_inp_atoms, AtomOptions, Options, Record, SdfReader};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const BATCH: usize = 4096;
 
 /// The output line of one record.
-fn convert(rec: &Record, check_order: bool, stereo: StereoType) -> String {
+fn convert(rec: &Record, check_order: bool, stereo: StereoType, fixed_h: bool) -> String {
     match &rec.molecule {
         None => format!("ERROR {}", rec.err),
         Some(m) => {
@@ -25,11 +26,7 @@ fn convert(rec: &Record, check_order: bool, stereo: StereoType) -> String {
                 return format!("ERROR {}", r.err);
             }
             let atoms = &r.atoms[..r.num_atoms as usize];
-            let result = if check_order {
-                inchi_simple_checked(atoms)
-            } else {
-                inchi_simple(atoms)
-            };
+            let result = inchi_simple_with(atoms, check_order, fixed_h);
             match result {
                 Ok(s) => with_stereo_type(&s, stereo),
                 Err(inchi_core::Unsupported::CError) => "ERROR 9986".to_string(),
@@ -44,12 +41,13 @@ fn convert_batch(
     batch: &[Record],
     check_order: bool,
     stereo: StereoType,
+    fixed_h: bool,
     jobs: usize,
 ) -> Vec<String> {
     if jobs <= 1 || batch.len() < 2 {
         return batch
             .iter()
-            .map(|r| convert(r, check_order, stereo))
+            .map(|r| convert(r, check_order, stereo, fixed_h))
             .collect();
     }
     let next = AtomicUsize::new(0);
@@ -64,7 +62,7 @@ fn convert_batch(
                         if i >= batch.len() {
                             break mine;
                         }
-                        mine.push((i, convert(&batch[i], check_order, stereo)));
+                        mine.push((i, convert(&batch[i], check_order, stereo, fixed_h)));
                     }
                 })
             })
@@ -84,11 +82,13 @@ fn main() {
     let mut check_order = false;
     let mut jobs = 1usize;
     let mut stereo = StereoType::Absolute;
+    let mut fixed_h = false;
     let mut files = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--check-order" => check_order = true,
+            "--fixed-h" => fixed_h = true,
             "--stereo" => {
                 stereo = match args.next().as_deref() {
                     Some("abs") => StereoType::Absolute,
@@ -113,7 +113,7 @@ fn main() {
         }
     }
     let path = files.first().expect(
-        "usage: inchi-simple [--check-order] [--stereo abs|none|rel|rac] [-j N] file.sdf | -",
+        "usage: inchi-simple [--check-order] [--stereo abs|none|rel|rac] [--fixed-h] [-j N] file.sdf | -",
     );
     let path = path.clone();
     let open = move || -> SdfReader<'static> {
@@ -136,7 +136,7 @@ fn main() {
     };
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     let mut write = |batch: &[Record]| -> bool {
-        for line in convert_batch(batch, check_order, stereo, jobs) {
+        for line in convert_batch(batch, check_order, stereo, fixed_h, jobs) {
             if writeln!(out, "{line}").is_err() {
                 return false; // closed pipe
             }

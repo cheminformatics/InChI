@@ -8,3 +8,8 @@ fast-ext-shuffled {'match': 2177, 'unsupported': 12, 'error': 1} of 2190
 fast-ccdc {'match': 438, 'error': 88, 'unsupported': 3} of 529
 fast-alex {'match': 1978, 'error': 4377} of 6355
 fast-mcule {'match': 20000} of 20000
+fixedh-ext {'match': 1272, 'unsupported': 917, 'error': 1} of 2190
+fixedh-ext-shuffled {'match': 1272, 'unsupported': 917, 'error': 1} of 2190
+fixedh-ccdc {'match': 245, 'error': 88, 'unsupported': 196} of 529
+fixedh-alex {'match': 1154, 'unsupported': 824, 'error': 4377} of 6355
+fixedh-mcule {'match': 10635, 'unsupported': 9365} of 20000

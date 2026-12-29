@@ -13,6 +13,7 @@ ap.add_argument('--shuffle', type=int, default=0)
 ap.add_argument('--chunk', type=int, default=4000)
 ap.add_argument('--jobs', type=int, default=16)
 ap.add_argument('--bad', default='')
+ap.add_argument('--fixed-h', action='store_true', help='C with -FixedH, the port with --fixed-h')
 a = ap.parse_args()
 tmp = tempfile.mkdtemp()
 
@@ -73,7 +74,7 @@ def run_chunk(t):
     k, recs = t
     f = os.path.join(tmp, f'c{k}.sdf'); open(f, 'wb').write(b''.join(recs))
     o = f + '.out'
-    subprocess.run([a.c_exe, f, o, f + '.log', '-AuxNone'], capture_output=True)
+    subprocess.run([a.c_exe, f, o, f + '.log', '-AuxNone'] + (['-FixedH'] if a.fixed_h else []), capture_output=True)
     c = {}
     try:
         n = None
@@ -84,7 +85,7 @@ def run_chunk(t):
                 c[n] = l.strip(); n = None
     except FileNotFoundError:
         pass
-    r = subprocess.run([a.r_exe, f], capture_output=True, text=True, errors='replace').stdout.splitlines()
+    r = subprocess.run([a.r_exe, f] + (['--fixed-h'] if a.fixed_h else []), capture_output=True, text=True, errors='replace').stdout.splitlines()
     cat = collections.Counter(); bad = []
     for i in range(len(recs)):
         cs = c.get(i + 1); rs = r[i] if i < len(r) else ''

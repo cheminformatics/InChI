@@ -24,7 +24,7 @@
 //! # Ok::<(), inchi_core::Error>(())
 //! ```
 
-use crate::{inchi_simple, inchi_simple_checked, Unsupported};
+use crate::{inchi_simple_with, Unsupported};
 use inchi_mol::{read_inp_atoms, AtomOptions, Record, SdfReader};
 use std::io::Read;
 
@@ -59,6 +59,9 @@ pub enum StereoType {
 pub struct Options {
     pub mode: Mode,
     pub stereo: StereoType,
+    /// C's `-FixedH`: a non-standard string, `InChI=1/...`. Structures with a fixed-H block (`/f`) are refused for now
+    /// ([`Unsupported::FixedH`]).
+    pub fixed_h: bool,
 }
 
 impl From<Mode> for Options {
@@ -134,10 +137,7 @@ fn convert_record(rec: &Record, opts: Options) -> Result<Converted, Error> {
         return Err(Error::Read(read.err));
     }
     let atoms = &read.atoms[..read.num_atoms as usize];
-    let result = match opts.mode {
-        Mode::Default => inchi_simple(atoms),
-        Mode::CheckOrder => inchi_simple_checked(atoms),
-    };
+    let result = inchi_simple_with(atoms, opts.mode == Mode::CheckOrder, opts.fixed_h);
     match result {
         Ok(inchi) => {
             let inchi = with_stereo_type(&inchi, opts.stereo);
