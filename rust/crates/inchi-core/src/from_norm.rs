@@ -373,6 +373,7 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
         let (mut c, _, labelling) = stage!("component", component(&atoms, &info))?;
         let het = het_iso_totals(&atoms);
         let mut refuse_here = block_here || het != (0, 0, 0);
+        c.non_present = block_here;
         if het != (0, 0, 0) {
             het_tot.0 += het.0;
             het_tot.1 += het.1;
@@ -950,6 +951,7 @@ fn component_with(
         fixed_b: None,
         fixed_f: None,
         fixed_q: None,
+        non_present: false,
         iso: iso_list,
         bstereo: Vec::new(),
         meso: false,

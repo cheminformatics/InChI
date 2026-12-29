@@ -85,7 +85,7 @@ pub enum Unsupported {
     CError,
     TooSymmetric,
     Tautomer,
-    /// `-FixedH` on a structure whose fixed-H block is not ported (several components, isotopes, lone protons, fixed-only stereo centres)
+    /// `-FixedH` on a structure whose fixed-H block is not ported (isotopes, lone protons, fixed-only stereo centres, `/o`)
     /// (PLANS.md entry 419)
     FixedH,
     /// the result changed when the atoms were renumbered: some rule depends on the drawing order
@@ -107,8 +107,8 @@ pub fn inchi_simple_checked(atoms_in: &[InpAtom]) -> Result<String, Unsupported>
 
 /// [`inchi_simple`] (`check_order`: [`inchi_simple_checked`]) with C's `-FixedH` (`fixed_h`): the string starts `InChI=1/`
 /// (not a Standard InChI). The fixed-H block (`/f`) is written for one component, with mobile-H groups or protons
-/// moved or removed (PLANS.md entries 420, 421); a structure whose block is not ported (several components, isotopes,
-/// fixed-only stereo centres) is refused with [`Unsupported::FixedH`]. A structure without a block has the Standard string with
+/// moved or removed, for one or several components (PLANS.md entries 420 to 422); a structure whose block is not
+/// ported (isotopes, fixed-only stereo centres, the transposition `/o`) is refused with [`Unsupported::FixedH`]. A structure without a block has the Standard string with
 /// `1` for `1S`.
 pub fn inchi_simple_with(
     atoms_in: &[InpAtom],
@@ -191,40 +191,86 @@ fn isc_all_of(built: &[Component]) -> Vec<usize> {
 
 /// The string of the components of one structure, with the `/f` block of `-FixedH` where a component has one.
 fn write_inchi(
-    mut built: Vec<Component>,
+    built: Vec<Component>,
     p_total: i32,
     het_any: bool,
     het_tot: (u32, u32, u32),
 ) -> Result<String, Unsupported> {
-    built.sort_by(compare_components);
+    use std::cmp::Ordering::Equal;
+    // C sorts the components twice (`CompINChITaut2`, `CompINChINonTaut2`): the tautomeric order for the main layers,
+    // ties broken by the non-tautomeric comparison, and the non-tautomeric order for the fixed-H layers. They differ
+    // by the transposition `/o`, which is not ported.
+    let n = built.len();
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.sort_by(|&i, &j| {
+        let (a, b) = (&built[i], &built[j]);
+        compare_with(a, b, false).then_with(|| compare_with(a, b, true))
+    });
+    if built.iter().any(|c| c.fixed.is_some()) {
+        let mut non: Vec<usize> = (0..n).collect();
+        non.sort_by(|&i, &j| {
+            let (a, b) = (&built[i], &built[j]);
+            compare_with(a, b, true).then_with(|| compare_with(a, b, false))
+        });
+        if non != idx {
+            why!("FIXEDWHY transposition /o");
+            return Err(Unsupported::FixedH);
+        }
+        // the order of two components that differ only in what they lack is not known (see `compare_with`)
+        for w in idx.windows(2) {
+            let (a, b) = (&built[w[0]], &built[w[1]]);
+            if compare_with(a, b, false) == Equal
+                && a.fixed.is_some() != b.fixed.is_some()
+                && (a.non_present || b.non_present)
+            {
+                why!("FIXEDWHY order of components without a fixed layer");
+                return Err(Unsupported::FixedH);
+            }
+        }
+    }
+    let mut slots: Vec<Option<Component>> = built.into_iter().map(Some).collect();
+    let built: Vec<Component> = idx.iter().map(|&i| slots[i].take().unwrap()).collect();
     let fixed = fixed_block(&built)?;
     let mut s = write_main(built, p_total, het_any, het_tot)?;
     s.push_str(&fixed);
     Ok(s)
 }
 
-/// C's `/f` block for components with fixed H on mobile-group endpoints (`str_FixedH_atoms`): the fixed-H layer of
-/// each component, separated by `;`, equal non-empty neighbours written once with a repeat count. Components that
-/// are equal in every main layer but differ in the fixed one are ordered by it in C: refused.
+/// C's `/f` block (`OutputINCHI_FixedHLayerWithSublayers`) of the components in their order (the non-tautomeric
+/// order is the same, see `write_inchi`): the formulas where one differs, the fixed H of each component (`;` between
+/// components, equal non-empty neighbours as `k*`), the charges where one differs (`m`: as in the main layer), and
+/// a double bond list that differs (one component only).
 fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
     if built.iter().all(|c| c.fixed.is_none()) {
         return Ok(String::new());
     }
-    // C also orders the components of the non-tautomeric structure and writes the transposition `/o` when that order
-    // differs (`bin_AuxTautTrans`): not ported, so a single component only
-    if built.len() > 1 {
+    if built.len() > 1 && built.iter().any(|c| c.fixed_b.is_some()) {
         return Err(Unsupported::FixedH);
     }
     let layer = |c: &Component| c.fixed.clone().unwrap_or_else(|| vec![0; c.natoms]);
-    for a in 0..built.len() {
-        for b in a + 1..built.len() {
-            if compare_components(&built[a], &built[b]) == std::cmp::Ordering::Equal
-                && layer(&built[a]) != layer(&built[b])
+    let mut out = String::from("/f");
+    // formulas: only if one differs from the main one
+    if built.iter().any(|c| c.fixed_f.is_some()) {
+        let mut parts: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < built.len() {
+            let f = built[i].fixed_f.as_ref().unwrap_or(&built[i].formula);
+            let mut k = 1;
+            while i + k < built.len()
+                && built[i + k]
+                    .fixed_f
+                    .as_ref()
+                    .unwrap_or(&built[i + k].formula)
+                    == f
             {
-                return Err(Unsupported::FixedH);
+                k += 1;
             }
+            parts.push(if k > 1 { format!("{k}{f}") } else { f.clone() });
+            i += k;
         }
+        out.push_str(&parts.join("."));
     }
+    // fixed H
     let mut parts: Vec<String> = Vec::new();
     let mut i = 0;
     while i < built.len() {
@@ -242,21 +288,53 @@ fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
         parts.push(if k > 1 { format!("{k}*{t}") } else { t });
         i += k;
     }
-    let mut out = String::from("/f");
-    if let Some(f) = &built[0].fixed_f {
-        out.push_str(f);
-    }
     if parts.iter().any(|p| !p.is_empty()) {
         out.push_str("/h");
         out.push_str(&parts.join(";"));
     }
-    if let Some(q) = built[0].fixed_q {
-        out.push_str("/q");
-        if q != 0 {
-            out.push_str(&format!("{q:+}"));
+    // charges
+    if built.iter().any(|c| non_charge(c) != c.charge) {
+        let mut parts: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < built.len() {
+            let (q, m) = (non_charge(&built[i]), built[i].charge);
+            // `m`: the charge is the one of the main layer (both non-zero); such neighbours are written as one run
+            let eq = |c: &Component| non_charge(c) != 0 && non_charge(c) == c.charge;
+            let mut k = 1;
+            let item = if q != 0 && q == m {
+                while i + k < built.len() && eq(&built[i + k]) {
+                    k += 1;
+                }
+                if k > 1 {
+                    format!("{k}m")
+                } else {
+                    "m".into()
+                }
+            } else if q != 0 {
+                while i + k < built.len()
+                    && non_charge(&built[i + k]) == q
+                    && built[i + k].charge != q
+                {
+                    k += 1;
+                }
+                if k > 1 {
+                    format!("{k}*{q:+}")
+                } else {
+                    format!("{q:+}")
+                }
+            } else {
+                String::new()
+            };
+            parts.push(item);
+            i += k;
         }
+        if parts.iter().all(|p| p.is_empty()) {
+            parts.clear();
+        }
+        out.push_str("/q");
+        out.push_str(&parts.join(";"));
     }
-    if let Some(b) = &built[0].fixed_b {
+    if let Some(b) = built.iter().find_map(|c| c.fixed_b.as_ref()) {
         let txt: Vec<String> = b
             .iter()
             .map(|&(h, l, p)| {
@@ -274,13 +352,17 @@ fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
     Ok(out)
 }
 
+/// The total charge of the non-tautomeric structure of a component.
+fn non_charge(c: &Component) -> i32 {
+    c.fixed_q.unwrap_or(c.charge)
+}
+
 fn write_main(
-    mut built: Vec<Component>,
+    built: Vec<Component>,
     p_total: i32,
     het_any: bool,
     het_tot: (u32, u32, u32),
 ) -> Result<String, Unsupported> {
-    built.sort_by(compare_components);
     guard_isotopic_order(&built)?;
 
     let mut s = String::from("InChI=1S/");
@@ -849,6 +931,8 @@ struct Component {
     /// `-FixedH`: the formula and the charge of the non-tautomeric structure, where they differ from the main ones
     fixed_f: Option<String>,
     fixed_q: Option<i32>,
+    /// `-FixedH`: the component went through the second pass (C may hold a non-tautomeric structure for it)
+    non_present: bool,
     iso: Vec<(u16, Option<i32>, u8, u8, u8)>,
     bstereo: Vec<(u16, u16, i8)>,
     meso: bool,
@@ -875,6 +959,11 @@ struct Component {
 
 /// `GetElementAndCount` over a Hill formula without H: (element key, count); the end marker sorts last.
 fn formula_items(f: &str) -> Vec<(String, i64)> {
+    formula_items_with(f, false)
+}
+
+/// The same with the H item kept (`CompareHillFormulas`, for the formulas of the non-tautomeric structures).
+fn formula_items_with(f: &str, with_h: bool) -> Vec<(String, i64)> {
     let b = f.as_bytes();
     let mut i = 0;
     let mut out = Vec::new();
@@ -891,7 +980,7 @@ fn formula_items(f: &str) -> Vec<(String, i64)> {
             i += 1;
         }
         let cnt: i64 = if st < i { f[st..i].parse().unwrap() } else { 1 };
-        if el == "H" {
+        if el == "H" && !with_h {
             continue;
         }
         if el == "C" {
@@ -957,7 +1046,14 @@ fn guard_isotopic_order(built: &[Component]) -> Result<(), Unsupported> {
 }
 
 fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
+    compare_with(a, b, false)
+}
+
+/// `CompINChI2` in the tautomeric (`non` false) or the non-tautomeric mode: the latter compares the fixed-H data after
+/// the tautomeric part and takes the charge of the non-tautomeric structure.
+fn compare_with(a: &Component, b: &Component, non: bool) -> std::cmp::Ordering {
     use std::cmp::Ordering::*;
+    let ch = |c: &Component| if non { non_charge(c) } else { c.charge };
     let (fa, fb) = (formula_items(&a.formula), formula_items(&b.formula));
     for (x, y) in fa.iter().zip(&fb) {
         let o = x.0.cmp(&y.0).then(y.1.cmp(&x.1));
@@ -1005,6 +1101,47 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     if o != Equal {
         return o;
     }
+    if non && (a.fixed.is_some() || b.fixed.is_some()) {
+        // fixed-H specific: the formulas of the non-tautomeric structures, then the fixed H
+        let fa = a.fixed_f.as_ref().unwrap_or(&a.formula);
+        let fb = b.fixed_f.as_ref().unwrap_or(&b.formula);
+        if fa != fb {
+            // `CompareHillFormulas`
+            let (ia, ib) = (formula_items_with(fa, true), formula_items_with(fb, true));
+            for (x, y) in ia.iter().zip(&ib) {
+                let o = x.0.cmp(&y.0).then(y.1.cmp(&x.1));
+                if o != Equal {
+                    return o;
+                }
+            }
+        }
+        match (&a.fixed, &b.fixed) {
+            (Some(x), Some(y)) => {
+                for (p, q) in x.iter().zip(y) {
+                    if p != q {
+                        return if *q == 0 {
+                            Greater
+                        } else if *p == 0 {
+                            Less
+                        } else {
+                            q.cmp(p)
+                        };
+                    }
+                }
+            }
+            (Some(x), None) => {
+                if x.iter().any(|&p| p != 0) {
+                    return Less;
+                }
+            }
+            (None, Some(y)) => {
+                if y.iter().any(|&q| q != 0) {
+                    return Greater;
+                }
+            }
+            (None, None) => {}
+        }
+    }
     // identical structures: the one with the larger stereo descriptors first, those without stereo last (as printed,
     // that is after the inversion that makes the first defined parity `-`)
     let printed = |c: &Component| -> (Vec<(u16, u16, i8)>, Vec<(u16, i8)>) {
@@ -1050,15 +1187,15 @@ fn compare_components(a: &Component, b: &Component) -> std::cmp::Ordering {
     if o != Equal {
         return o;
     }
-    if a.charge != 0 && b.charge != 0 {
+    if ch(a) != 0 && ch(b) != 0 {
         let inv = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
-        return inverted_first(a, b, &inv).then(a.charge.cmp(&b.charge));
+        return inverted_first(a, b, &inv).then(ch(a).cmp(&ch(b)));
     }
     // mirror-image components: C lists the inverted one (/m1) first
     let inverted = |c: &Component| c.stereo.iter().find(|x| x.1 != 3).is_some_and(|x| x.1 == 2);
     inverted(b)
         .cmp(&inverted(a))
-        .then((a.charge != 0).cmp(&(b.charge != 0)))
+        .then((ch(a) != 0).cmp(&(ch(b) != 0)))
 }
 
 #[cfg(test)]
