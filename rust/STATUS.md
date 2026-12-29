@@ -56,7 +56,7 @@ Records that C itself rejects ("both reject") are listed separately. "Refused" i
 | mcule_20000 | 20000 | 20000 | 0 | 0 | 0 |
 | pubfull (local, 62409 PubChem records) | 62409 | 62409 | 0 | 0 | 0 |
 
-Refusal reasons: ext `Isotopes` 6, `Stereo` 4, `OddBond` 4, `TooSymmetric` 1. ccdc `OddBond` 3.
+Refusal reasons: ext `Isotopes` 6, `OddBond` 4, `Stereo` 1, `TooSymmetric` 1. ccdc `OddBond` 3.
 
 ## Results: whole files, not in the repository
 
