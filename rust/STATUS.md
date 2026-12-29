@@ -25,7 +25,7 @@ Reads molfiles and SDF files (V2000, V3000) and writes Standard InChI. More (out
 | 1 | InChIKey (`inchi-key`) | done |
 | 2 | Molfile/SDF reader V2000 and V3000, atom array (`inchi-mol`, `inchi-data`) | done |
 | 3 | Structure to InChI string (`inchi-core`): normalisation, tautomers, stereo, isotopes, canonical numbering, layers | done for most structures; the rest is refused with a reason (`Unsupported`) |
-| 4 | Extended features | stereo type (`-SNon`, `-SRel`, `-SRac`); `-FixedH` milestones 1 and 2: non-standard string `InChI=1/`, the `/f` block for one component with mobile-H groups (entries 419, 420); moved or removed protons, several components, isotopes and fixed-only stereo centres are refused (`FixedH`); the other options not started |
+| 4 | Extended features | stereo type (`-SNon`, `-SRel`, `-SRac`); `-FixedH` milestones 1 to 3: non-standard string `InChI=1/`, the `/f` block for one component, with mobile-H groups or protons moved or removed (entries 419 to 421); several components, isotopes and fixed-only stereo centres are refused (`FixedH`); the other options not started |
 | 5 | C ABI / API | Rust API done (`convert_molfile`, `convert_sdf`); no C ABI |
 
 ## Two modes
@@ -72,20 +72,20 @@ No wrong string in 6.9 million records (Substance 349589 and the 17 records with
 
 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
-## Results: `-FixedH` (entries 419, 420)
+## Results: `-FixedH` (entries 419 to 421)
 
-Compared with `inchi-1 -FixedH`. Answered: structures without a fixed-H block, and one component with mobile-H groups (`/f/h`, with a differing `/b` list). The others are refused (`FixedH`). Measured 2026-12-29.
+Compared with `inchi-1 -FixedH`. Answered: structures without a fixed-H block, and one component with a fixed-H block (mobile-H groups, protons moved or removed; `/f<formula>/h/q`, with a differing `/b` list). The others are refused (`FixedH`). Measured 2026-12-29.
 
 | Set | Records | Match | Refused (`FixedH`) | Wrong |
 |---|---|---|---|---|
-| ext (plain and shuffled) | 2,190 | 1,565 | 624 (586) | 0 |
-| ccdc | 529 | 246 | 195 (192) | 0 |
-| alex_clark | 6,355 | 1,183 | 795 (795) | 0 |
-| mcule_20000 | 20,000 | 19,183 | 817 (817) | 0 |
-| PubChem Compound, 9 files | 3,393,550 | 3,143,474 | 250,076 (249,983) | 0 |
-| PubChem Substance, 9 files | 3,510,033 | 3,225,714 | 100,810 (100,720) | 0 |
+| ext (plain and shuffled) | 2,190 | 1,769 | 420 | 0 |
+| ccdc | 529 | 250 | 191 | 0 |
+| alex_clark | 6,355 | 1,214 | 764 | 0 |
+| mcule_20000 | 20,000 | 19,661 | 339 | 0 |
+| PubChem Compound, 9 files | 3,393,550 | 3,161,891 | 231,659 (231,563) | 0 |
+| PubChem Substance, 9 files | 3,510,033 | 3,248,315 | 78,209 (78,119) | 0 |
 
-The rest of ccdc, alex and Substance are records C rejects too (Substance: 183,509). Mutation tests with the option (`FIXEDH=1`, `dsyn`, `dsyn2`, `dsyn3`, five sets): 0 wrong. The largest group still refused is a proton moved or removed by the normaliser (zwitterions, salts): about 17% of Compound.
+The rest of ccdc, alex and Substance are records C rejects too (Substance: 183,509). Mutation tests with the option (`FIXEDH=1`, `dsyn`, `dsyn2`, `dsyn3`, five sets): 0 wrong. The largest group still refused is several components (salts: `/o` and the non-tautomeric component order). C itself fails on one large polycation (error -9993); such structures are refused.
 
 ## Results: mutation tests (default mode)
 

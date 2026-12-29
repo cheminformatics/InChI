@@ -363,13 +363,8 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
             || info.flags != 0
             || info.removed_protons != 0
             || info.removed_iso != [0; 3];
-        // the case that is ported: mobile-H groups only (no proton moved or removed, no isotopes)
-        let plain_groups = fixed_h
-            && !info.groups.is_empty()
-            && info.flags == 0
-            && info.removed_protons == 0
-            && info.removed_iso == [0; 3]
-            && !any_iso;
+        // the case that is ported: one structure without isotopes (protons moved or removed are allowed)
+        let ported_here = fixed_h && block_here && !any_iso;
         // a lone proton is only counted, in `/p`
         if atoms.len() == 1 && atoms[0].at_type == norm::atom_type::ATT_PROTON {
             fixed_block |= block_here;
@@ -384,16 +379,31 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
             het_tot.2 += het.2;
         }
         stage!("add_stereo", add_stereo(&mut c, &atoms, &info, &labelling))?;
-        if plain_groups && het == (0, 0, 0) {
-            let all_written = c
-                .tvec
-                .first()
-                .is_some_and(|&n| n as usize == info.groups.len());
-            if let (true, Some(mut af)) = (all_written, atoms_before) {
+        if ported_here && het == (0, 0, 0) {
+            // the groups C writes: those with a mobile H (not only negative charges) and an endpoint
+            let n_written = info
+                .groups
+                .iter()
+                .filter(|g| g.mobile > g.negative && atoms.iter().any(|a| a.endpoint == g.id))
+                .count();
+            let all_written = c.tvec.first().map_or(0, |&n| n as usize) == n_written;
+            // C's second normaliser pass overflows its BNS (error -9993, no string) on at least one large structure
+            // with several positive charges and protons added or removed (Substance 249xxx, 3 N+ and 8 N in a
+            // chain); its limit is not known: refuse that combination
+            let n_pos = atoms_before
+                .as_ref()
+                .map_or(0, |v| v.iter().filter(|a| a.charge > 0).count());
+            let bns_risk = info.removed_protons != 0 && n_pos >= 2 && atoms.len() >= 40;
+            if bns_risk {
+                why!("FIXEDWHY C BNS overflow risk");
+            }
+            if let (true, false, Some(mut af)) = (all_written, bns_risk, atoms_before) {
                 let infof = norm::normalize_fixed(&mut af);
                 if infof.aromatic_error {
                     return Err(Unsupported::CError);
                 }
+                let same_graph = af.len() == atoms.len()
+                    && af.iter().zip(&atoms).all(|(x, y)| x.neighbor == y.neighbor);
                 // the endpoints of the groups C writes
                 let ep: Vec<bool> = atoms
                     .iter()
@@ -403,35 +413,59 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
                             .any(|g| g.id == a.endpoint && g.mobile > g.negative)
                     })
                     .collect();
+                // C: `NumHfixed`; an endpoint has its H of the fixed structure, any other atom the difference
+                // to the H it has in the first one (the protons that were moved or removed)
+                let base = i64::from(canon::BASE_H_NUMBER);
+                let fh: Vec<u32> = (0..atoms.len().min(af.len()))
+                    .map(|i| {
+                        let (hf, hm) = (i64::from(af[i].num_h), i64::from(atoms[i].num_h));
+                        if ep[i] {
+                            if hf > 0 {
+                                (base + hf) as u32
+                            } else {
+                                u32::from(canon::EMPTY_H_NUMBER)
+                            }
+                        } else if hf != hm {
+                            (hf - hm + base) as u32
+                        } else {
+                            u32::from(canon::EMPTY_H_NUMBER)
+                        }
+                    })
+                    .collect();
+                let skel: Vec<i8> = atoms.iter().map(|a| a.num_h).collect();
                 let nogroups = norm::NormInfo::default();
-                let (labf, cadjf) = labelling_with(&af, &nogroups, false, Some((&ep, &h0)))?;
-                let (mut cf, _, labf) = component_with(&af, &nogroups, labf, cadjf)?;
-                stage!("add_stereo", add_stereo(&mut cf, &af, &nogroups, &labf))?;
-                let any_stereo = |x: &Component| {
-                    !x.bstereo.is_empty()
-                        || !x.stereo.is_empty()
-                        || x.meso
-                        || !x.ibstereo.is_empty()
-                        || !x.istereo.is_empty()
-                };
-                // the stereo layers of the fixed-H structure are written only where they differ from the main ones:
-                // ported for the case that they do not
-                // (a different list of stereo bonds with the same centres is written too)
-                let same_t = c.stereo == cf.stereo && c.meso == cf.meso;
-                let same = same_t && c.bstereo == cf.bstereo;
-                let b_only = same_t && !cf.bstereo.is_empty() && cf.ibstereo.is_empty();
-                if let (Some(fixed), true) = (labf.fixed_h, same || b_only) {
-                    c.fixed = Some(fixed);
-                    if !same {
-                        c.fixed_b = Some(cf.bstereo.clone());
-                    }
-                    refuse_here = false;
+                if !same_graph {
+                    why!("FIXEDWHY graph differs");
                 } else {
-                    why!(
-                        "FIXEDWHY stereo main {} fixed {}",
-                        any_stereo(&c),
-                        any_stereo(&cf)
-                    );
+                    let (labf, cadjf) =
+                        labelling_with(&af, &nogroups, false, Some((&ep, &fh, &skel)))?;
+                    let (mut cf, _, labf) = component_with(&af, &nogroups, labf, cadjf)?;
+                    stage!("add_stereo", add_stereo(&mut cf, &af, &nogroups, &labf))?;
+                    // the stereo layers of the fixed-H structure are written only where they differ from the main
+                    // ones: ported for the case that they do not
+                    // (a different list of stereo bonds with the same centres is written too)
+                    let same_t = c.stereo == cf.stereo && c.meso == cf.meso;
+                    let same = same_t && c.bstereo == cf.bstereo;
+                    let b_only = (n_written > 0 || cf.bstereo.is_empty())
+                        && same_t
+                        && cf.ibstereo.is_empty();
+                    if let (Some(fixed), true) = (labf.fixed_h, same || b_only) {
+                        let f_formula = cf.formula.clone();
+                        let diff_f = f_formula != c.formula;
+                        let diff_q = cf.charge != c.charge;
+                        let any_h = fixed.iter().any(|&x| x != 0);
+                        if diff_f || diff_q || any_h || !same {
+                            c.fixed = Some(fixed);
+                            c.fixed_f = diff_f.then_some(f_formula);
+                            c.fixed_q = diff_q.then_some(cf.charge);
+                            if !same {
+                                c.fixed_b = Some(cf.bstereo.clone());
+                            }
+                        }
+                        refuse_here = false;
+                    } else {
+                        why!("FIXEDWHY stereo");
+                    }
                 }
             } else {
                 why!("FIXEDWHY all_written {all_written}");
@@ -706,11 +740,15 @@ fn iso_code(a: &norm::Atom, het: bool) -> u32 {
     se * 32768 + hc
 }
 
+/// `-FixedH`, second numbering: per atom whether it is an endpoint of a written mobile group, its fixed-H code (the
+/// `NumHfixed` of C) and the H of the first structure on the atoms that are not endpoints (`numHNoTautH`).
+type FixedPass<'a> = (&'a [bool], &'a [u32], &'a [i8]);
+
 fn labelling_with(
     atoms: &[norm::Atom],
     info: &norm::NormInfo,
     with_iso: bool,
-    fixed_pass: Option<(&[bool], &[i8])>,
+    fixed_pass: Option<FixedPass>,
 ) -> Result<(Labelling, Vec<Vec<usize>>), Unsupported> {
     let m = atoms.len();
     let cadj: Vec<Vec<usize>> = atoms
@@ -752,7 +790,7 @@ fn labelling_with(
     .filter(|(g, eps)| !eps.is_empty() && g.mobile > g.negative)
     .collect();
     let endpoint: Vec<bool> = match fixed_pass {
-        Some((ep, _)) => ep.to_vec(),
+        Some((ep, _, _)) => ep.to_vec(),
         None => atoms
             .iter()
             .map(|a| groups.iter().any(|(g, _)| g.id == a.endpoint))
@@ -766,8 +804,12 @@ fn labelling_with(
     .map_err(|_| Unsupported::TooSymmetric)?;
     let fixed: Vec<u16> = (0..m)
         .map(|i| {
-            if atoms[i].num_h > 0 && !endpoint[i] {
-                canon::BASE_H_NUMBER + atoms[i].num_h as u16
+            let h = match fixed_pass {
+                Some((_, _, skel)) => skel[i],
+                None => atoms[i].num_h,
+            };
+            if h > 0 && !endpoint[i] {
+                canon::BASE_H_NUMBER + h as u16
             } else {
                 canon::EMPTY_H_NUMBER
             }
@@ -790,13 +832,9 @@ fn labelling_with(
         .iter()
         .enumerate()
         .map(|(v, a)| {
-            if let Some((ep, h0)) = fixed_pass {
-                // the fixed H of the endpoints take the place of the isotopes (not ported together)
-                if ep[v] && h0[v] > 0 {
-                    (canon::BASE_H_NUMBER + h0[v] as u16) as u32
-                } else {
-                    canon::EMPTY_H_NUMBER as u32
-                }
+            if let Some((_, fh, _)) = fixed_pass {
+                // the fixed-H code takes the place of the isotopes (not ported together)
+                fh[v]
             } else if with_iso {
                 iso_code(a, het_iso(atoms, v))
             } else {
@@ -910,6 +948,8 @@ fn component_with(
     let built = Component {
         fixed: None,
         fixed_b: None,
+        fixed_f: None,
+        fixed_q: None,
         iso: iso_list,
         bstereo: Vec::new(),
         meso: false,

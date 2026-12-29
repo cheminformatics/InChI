@@ -228,3 +228,22 @@ fn fixed_h_block_of_one_tautomeric_component_is_that_of_c() {
         assert_eq!(g.as_ref().unwrap().inchi, *w);
     }
 }
+
+#[test]
+fn fixed_h_block_with_moved_or_removed_protons_is_that_of_c() {
+    use inchi_core::{convert_sdf_with, Options};
+    let sdf: &[u8] = include_bytes!("data/fixed_h_proton.sdf");
+    let want: Vec<&str> = include_str!("data/fixed_h_proton.inchi").lines().collect();
+    let got: Vec<_> = convert_sdf_with(
+        sdf,
+        Options {
+            fixed_h: true,
+            ..Options::default()
+        },
+    )
+    .collect();
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(g.as_ref().unwrap().inchi, *w);
+    }
+}

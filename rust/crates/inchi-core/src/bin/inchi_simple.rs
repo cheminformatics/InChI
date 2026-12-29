@@ -5,7 +5,7 @@
 //! The input is read as a stream (`-`: standard input), never held in memory as a whole.
 //! `--check-order` converts renumbered copies too and refuses what depends on the atom order (about five times slower).
 //! `--stereo` is C's `-SAbs` (default), `-SNon`, `-SRel`, `-SRac`. `--fixed-h` is C's `-FixedH` (`InChI=1/...`); a structure
-//! needing a fixed-H block that is not ported (`/f`: moved protons, several components, isotopes) is refused
+//! needing a fixed-H block that is not ported (`/f`: several components, isotopes, fixed-only stereo centres) is refused
 //! (`UNSUPPORTED FixedH`).
 //! `-j N` converts records on N threads (`-j 0`: one per core) while one more thread reads the next batch; the lines come
 //! out in the order of the records, the same as with one thread (`-j 1`, the default, uses one thread only).

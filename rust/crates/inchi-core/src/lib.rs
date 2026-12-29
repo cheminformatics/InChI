@@ -85,7 +85,7 @@ pub enum Unsupported {
     CError,
     TooSymmetric,
     Tautomer,
-    /// `-FixedH` on a structure whose fixed-H block is not ported (moved or removed protons, several components, isotopes, fixed-only stereo centres)
+    /// `-FixedH` on a structure whose fixed-H block is not ported (several components, isotopes, lone protons, fixed-only stereo centres)
     /// (PLANS.md entry 419)
     FixedH,
     /// the result changed when the atoms were renumbered: some rule depends on the drawing order
@@ -106,9 +106,9 @@ pub fn inchi_simple_checked(atoms_in: &[InpAtom]) -> Result<String, Unsupported>
 }
 
 /// [`inchi_simple`] (`check_order`: [`inchi_simple_checked`]) with C's `-FixedH` (`fixed_h`): the string starts `InChI=1/`
-/// (not a Standard InChI). The fixed-H block (`/f`) is written for one component with mobile-H groups (PLANS.md entry
-/// 420); a structure whose block is not ported (a moved or removed proton, several components, isotopes, fixed-only
-/// stereo centres) is refused with [`Unsupported::FixedH`]. A structure without a block has the Standard string with
+/// (not a Standard InChI). The fixed-H block (`/f`) is written for one component, with mobile-H groups or protons
+/// moved or removed (PLANS.md entries 420, 421); a structure whose block is not ported (several components, isotopes,
+/// fixed-only stereo centres) is refused with [`Unsupported::FixedH`]. A structure without a block has the Standard string with
 /// `1` for `1S`.
 pub fn inchi_simple_with(
     atoms_in: &[InpAtom],
@@ -242,7 +242,20 @@ fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
         parts.push(if k > 1 { format!("{k}*{t}") } else { t });
         i += k;
     }
-    let mut out = format!("/f/h{}", parts.join(";"));
+    let mut out = String::from("/f");
+    if let Some(f) = &built[0].fixed_f {
+        out.push_str(f);
+    }
+    if parts.iter().any(|p| !p.is_empty()) {
+        out.push_str("/h");
+        out.push_str(&parts.join(";"));
+    }
+    if let Some(q) = built[0].fixed_q {
+        out.push_str("/q");
+        if q != 0 {
+            out.push_str(&format!("{q:+}"));
+        }
+    }
     if let Some(b) = &built[0].fixed_b {
         let txt: Vec<String> = b
             .iter()
@@ -833,6 +846,9 @@ struct Component {
     fixed: Option<Vec<i32>>,
     /// `-FixedH`: the double bond stereo of the non-tautomeric structure, when it differs from the main one
     fixed_b: Option<Vec<(u16, u16, i8)>>,
+    /// `-FixedH`: the formula and the charge of the non-tautomeric structure, where they differ from the main ones
+    fixed_f: Option<String>,
+    fixed_q: Option<i32>,
     iso: Vec<(u16, Option<i32>, u8, u8, u8)>,
     bstereo: Vec<(u16, u16, i8)>,
     meso: bool,
