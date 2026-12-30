@@ -6,7 +6,7 @@ released as pre-releases of the form `rust-port-vX.Y.Z`; the dated log of every 
 ## [Unreleased]
 
 ### Added
-- `-FixedH` (`--fixed-h`, `Options::fixed_h`, `inchi_simple_with`): the non-standard string `InChI=1/...` and the fixed-H block (`/f`) of one or several components, with mobile-H groups or protons moved or removed; other structures that need a block (isotopes, fixed-only stereo centres, the transposition `/o`) are refused with `Unsupported::FixedH` (entries 419 to 422).
+- `-FixedH` (`--fixed-h`, `Options::fixed_h`, `inchi_simple_with`): the non-standard string `InChI=1/...` and the fixed-H block (`/f`) of one or several components, with mobile-H groups or protons moved or removed; other structures that need a block (isotopes, the transposition `/o`, fixed-only stereo centres of several components) are refused with `Unsupported::FixedH`; fixed-only `/t /m /s` of one component are written (entries 419 to 423).
 - Library API (`convert_molfile`, `convert_sdf`, `Options`, `Mode`, `StereoType`), streaming input, `-j N` threads, `--stereo none|rel|rac`.
 
 ### Changed

@@ -52,7 +52,7 @@ zcat chembl.sdf.gz | target/release/inchi-simple -j 8 - | target/release/inchike
 
 ### Stereo type
 
-`--fixed-h` is C's `-FixedH`: a non-standard `InChI=1/...` string (key ending `NA`). The fixed-H block (`/f`) is written for one component with mobile-H groups; a moved or removed proton, several components with a block, isotopes and fixed-only stereo centres are refused (`UNSUPPORTED FixedH`); every other string is C's (`FIXEDH=1 scripts/diff_inchi.py`).
+`--fixed-h` is C's `-FixedH`: a non-standard `InChI=1/...` string (key ending `NA`). The fixed-H block (`/f`) is written for one component with mobile-H groups; a moved or removed proton, several components with a block, isotopes and fixed-only stereo centres of several components are refused (`UNSUPPORTED FixedH`); every other string is C's (`FIXEDH=1 scripts/diff_inchi.py`).
 
 `--stereo none|rel|rac` writes what C writes under `-SNon`, `-SRel`, `-SRac` (the default is `abs`, C's `-SAbs`): `none` drops the stereo layers and keeps the `S` of a Standard InChI, `rel` and `rac` drop `/m`, write `/s2` or `/s3`, and give a non-standard `InChI=1/...` string (and a key ending `NA`). On every record the port answers in ext, ccdc, mcule, pubfull, alex_clark and 100,000-record ChEMBL and PubChem Substance samples (also isotopically mutated ones) every string is one of C's (`scripts/diff_stereo.sh`).
 

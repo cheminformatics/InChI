@@ -334,6 +334,9 @@ fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
         out.push_str("/q");
         out.push_str(&parts.join(";"));
     }
+    if built.len() > 1 && built.iter().any(|c| c.fixed_t.is_some()) {
+        return Err(Unsupported::FixedH);
+    }
     if let Some(b) = built.iter().find_map(|c| c.fixed_b.as_ref()) {
         let txt: Vec<String> = b
             .iter()
@@ -349,7 +352,65 @@ fn fixed_block(built: &[Component]) -> Result<String, Unsupported> {
         out.push_str("/b");
         out.push_str(&txt.join(","));
     }
+    if let Some(t) = built.iter().find_map(|c| c.fixed_t.as_ref()) {
+        out.push_str(t);
+    }
     Ok(out)
+}
+
+/// `/t /m /s` of the non-tautomeric structure `f` of the component `c` (C: `sDifSegs` for `DIFL_F`, one component):
+/// a segment is written where it differs from the main layers, and bare where only the main layers have it.
+pub(crate) fn fixed_stereo_text(c: &Component, f: &Component) -> String {
+    let inv = |x: &Component| x.stereo.iter().find(|y| y.1 != 3).is_some_and(|y| y.1 == 2);
+    let abs = |x: &Component| !x.stereo.is_empty() && !x.meso;
+    let mut out = String::new();
+    // /t
+    if !f.stereo.is_empty() {
+        // the lists as written: both in their own normal form
+        let norm = |x: &Component| -> Vec<String> {
+            let i = inv(x);
+            x.stereo
+                .iter()
+                .map(|&(n, p)| {
+                    let p = if i && p != 3 { 3 - p } else { p };
+                    format!(
+                        "{n}{}",
+                        if p == 1 {
+                            '-'
+                        } else if p == 2 {
+                            '+'
+                        } else {
+                            '?'
+                        }
+                    )
+                })
+                .collect()
+        };
+        let txt = norm(f);
+        if txt != norm(c) {
+            out.push_str("/t");
+            out.push_str(&txt.join(","));
+        }
+    } else if !c.stereo.is_empty() {
+        out.push_str("/t");
+    }
+    // /m
+    if abs(f) {
+        if !abs(c) || inv(f) != inv(c) {
+            out.push_str(if inv(f) { "/m1" } else { "/m0" });
+        }
+    } else if abs(c) {
+        out.push_str("/m");
+    }
+    // /s
+    if abs(f) {
+        if !abs(c) {
+            out.push_str("/s1");
+        }
+    } else if abs(c) {
+        out.push_str("/s");
+    }
+    out
 }
 
 /// The total charge of the non-tautomeric structure of a component.
@@ -928,6 +989,8 @@ struct Component {
     fixed: Option<Vec<i32>>,
     /// `-FixedH`: the double bond stereo of the non-tautomeric structure, when it differs from the main one
     fixed_b: Option<Vec<(u16, u16, i8)>>,
+    /// `-FixedH`: the `/t /m /s` of the non-tautomeric structure, where they differ from the main ones (one component)
+    fixed_t: Option<String>,
     /// `-FixedH`: the formula and the charge of the non-tautomeric structure, where they differ from the main ones
     fixed_f: Option<String>,
     fixed_q: Option<i32>,

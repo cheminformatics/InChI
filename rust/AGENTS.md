@@ -67,7 +67,7 @@ Never "fix" order dependence by renumbering the input canonically: it blinds `--
 ## Conventions
 
 - Refuse rather than guess; add the reason to `Unsupported` and to the reason counts in `STATUS.md`.
-- `PLANS.md` is the dated log (the port plan and entries 1 to 422); `STATUS.md` is the high-level state; do not put history in `STATUS.md`.
+- `PLANS.md` is the dated log (the port plan and entries 1 to 423); `STATUS.md` is the high-level state; do not put history in `STATUS.md`.
 - Cheminformatics strings (InChI, molfiles) must stay byte-exact.
 - Commit messages end with the `Co-Authored-By:` trailer and pull request descriptions with the "Generated with Claude Code"
   line the harness provides. This differs from chembience, which forbids AI attribution; here the README states upfront that

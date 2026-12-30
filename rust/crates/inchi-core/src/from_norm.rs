@@ -445,12 +445,16 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
                     // the stereo layers of the fixed-H structure are written only where they differ from the main
                     // ones: ported for the case that they do not
                     // (a different list of stereo bonds with the same centres is written too)
-                    let same_t = c.stereo == cf.stereo && c.meso == cf.meso;
-                    let same = same_t && c.bstereo == cf.bstereo;
-                    let b_only = (n_written > 0 || cf.bstereo.is_empty())
-                        && same_t
-                        && cf.ibstereo.is_empty();
-                    if let (Some(fixed), true) = (labf.fixed_h, same || b_only) {
+                    let t_txt = crate::fixed_stereo_text(&c, &cf);
+                    let same_t = t_txt.is_empty();
+                    let same_b = c.bstereo == cf.bstereo;
+                    let same = same_t && same_b;
+                    // without groups, a list of stereo bonds only the fixed structure has is C's only where protons were
+                    // removed or added (otherwise the fixed pass finds bonds, e.g. in amides, that C does not)
+                    let b_only =
+                        (n_written > 0 || cf.bstereo.is_empty() || info.removed_protons != 0)
+                            && cf.ibstereo.is_empty();
+                    if let (Some(fixed), true) = (labf.fixed_h, same_b || b_only) {
                         let f_formula = cf.formula.clone();
                         let diff_f = f_formula != c.formula;
                         let diff_q = cf.charge != c.charge;
@@ -459,7 +463,8 @@ fn normalised(atoms_in: &[InpAtom], fixed_h: bool) -> Result<String, Unsupported
                             c.fixed = Some(fixed);
                             c.fixed_f = diff_f.then_some(f_formula);
                             c.fixed_q = diff_q.then_some(cf.charge);
-                            if !same {
+                            c.fixed_t = (!same_t).then_some(t_txt);
+                            if !same_b {
                                 c.fixed_b = Some(cf.bstereo.clone());
                             }
                         }
@@ -949,6 +954,7 @@ fn component_with(
     let built = Component {
         fixed: None,
         fixed_b: None,
+        fixed_t: None,
         fixed_f: None,
         fixed_q: None,
         non_present: false,

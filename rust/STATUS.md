@@ -25,7 +25,7 @@ Reads molfiles and SDF files (V2000, V3000) and writes Standard InChI. More (out
 | 1 | InChIKey (`inchi-key`) | done |
 | 2 | Molfile/SDF reader V2000 and V3000, atom array (`inchi-mol`, `inchi-data`) | done |
 | 3 | Structure to InChI string (`inchi-core`): normalisation, tautomers, stereo, isotopes, canonical numbering, layers | done for most structures; the rest is refused with a reason (`Unsupported`) |
-| 4 | Extended features | stereo type (`-SNon`, `-SRel`, `-SRac`); `-FixedH` milestones 1 to 4a: non-standard string `InChI=1/`, the `/f` block, with mobile-H groups or protons moved or removed, for one or several components (entries 419 to 422); the transposition `/o`, isotopes and fixed-only stereo centres are refused (`FixedH`); the other options not started |
+| 4 | Extended features | stereo type (`-SNon`, `-SRel`, `-SRac`); `-FixedH` milestones 1 to 4a: non-standard string `InChI=1/`, the `/f` block, with mobile-H groups or protons moved or removed, for one or several components (entries 419 to 423); stereo centres that only the fixed structure has (`/t /m /s`) for one component; the transposition `/o`, isotopes and those centres for several components are refused (`FixedH`); the other options not started |
 | 5 | C ABI / API | Rust API done (`convert_molfile`, `convert_sdf`); no C ABI |
 
 ## Two modes
@@ -72,20 +72,20 @@ No wrong string in 6.9 million records (Substance 349589 and the 17 records with
 
 32 ChEMBL records cannot be shuffled and are left out of the shuffle runs. The checked mode was not run on the whole files again (it takes hours); the local gate runs it on the sets.
 
-## Results: `-FixedH` (entries 419 to 422)
+## Results: `-FixedH` (entries 419 to 423)
 
-Compared with `inchi-1 -FixedH`. Answered: structures without a fixed-H block, and one component with a fixed-H block (mobile-H groups, protons moved or removed; `/f<formula>/h/q`, with a differing `/b` list). The others are refused (`FixedH`). Measured 2026-12-29.
+Compared with `inchi-1 -FixedH`. Answered: structures without a fixed-H block, and one component with a fixed-H block (mobile-H groups, protons moved or removed; `/f<formula>/h/q`, with a differing `/b` list and `/t /m /s`). The others are refused (`FixedH`). Measured 2026-12-29.
 
 | Set | Records | Match | Refused (`FixedH`) | Wrong |
 |---|---|---|---|---|
-| ext (plain and shuffled) | 2,190 | 1,939 | 250 | 0 |
+| ext (plain and shuffled) | 2,190 | 1,952 | 237 | 0 |
 | ccdc | 529 | 377 | 64 | 0 |
 | alex_clark | 6,355 | 1,938 | 40 | 0 |
-| mcule_20000 | 20,000 | 19,973 | 27 | 0 |
-| PubChem Compound, 9 files | 3,393,550 | 3,351,935 | 41,615 (41,520) | 0 |
-| PubChem Substance, 9 files | 3,510,033 | 3,320,738 | 5,786 (5,696) | 0 |
+| mcule_20000 | 20,000 | 19,977 | 23 | 0 |
+| PubChem Compound, 9 files | 3,393,550 | 3,352,121 | 41,429 (41,334) | 0 |
+| PubChem Substance, 9 files | 3,510,033 | 3,320,769 | 5,755 (5,665) | 0 |
 
-The rest of ccdc, alex and Substance are records C rejects too (Substance: 183,509). Mutation tests with the option (`FIXEDH=1`, `dsyn`, `dsyn2`, `dsyn3`, five sets): 0 wrong. Still refused: fixed-only stereo centres, isotopes, the transposition `/o`, lone protons. C itself fails on one large polycation (error -9993); such structures are refused.
+The rest of ccdc, alex and Substance are records C rejects too (Substance: 183,509). Mutation tests with the option (`FIXEDH=1`, `dsyn`, `dsyn2`, `dsyn3`, five sets): 0 wrong. Still refused: fixed-only stereo centres of several components, isotopes, the transposition `/o`, lone protons. C itself fails on one large polycation (error -9993); such structures are refused.
 
 ## Results: mutation tests (default mode)
 
@@ -114,7 +114,7 @@ Threads, `-j N` on one file of 499,008 records (3.2 GB), wall time, the machine 
 - Refused structures (the counts above, about 1 in 100,000 on the large files): isotopes in positions the port does not cover (6 in ext), one stereo pattern in ext 2188, odd bonds to hydrogen, one very symmetric structure.
 - Found by the mutation fuzzers and not matched: the ext 1690 family (entry 391) and radical cases that normalise differently from C (entry 389).
 - Upstream: the development branch of InChI differs from v1.07.5 on one test record (ext record 2189, upstream fix #322, in no release); the port follows the release.
-- `-FixedH`: answered are structures without a fixed-H block and one component with mobile-H groups (92% of PubChem); refused are a moved or removed proton (zwitterions, salts), several components (`/o`), isotopes, fixed-only stereo centres. Other options of phase 4 and a C ABI: not started.
+- `-FixedH`: answered are structures without a fixed-H block and one component with mobile-H groups (92% of PubChem); refused are a moved or removed proton (zwitterions, salts), several components with a transposition (`/o`), isotopes, fixed-only stereo centres of several components. Other options of phase 4 and a C ABI: not started.
 
 ## Where things are
 
